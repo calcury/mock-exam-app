@@ -64,6 +64,29 @@ body {
   letter-spacing: 0.04em;
 }
 
+.course-select {
+  background: #111827;
+  color: #ffffff;
+  border: 1px solid #111827;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 6px;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  outline: none;
+}
+
+.course-select:focus {
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.25);
+}
+
+.course-select option {
+  background: #ffffff;
+  color: #111827;
+}
+
 .brand-title {
   font-weight: 700;
   font-size: 15px;
@@ -952,12 +975,16 @@ kbd {
   font-weight: 700;
 }
 
+.preview-panel {
+  border-color: #cbd5e1;
+}
+
 .html-preview {
   width: 100%;
-  height: 260px;
+  height: 300px;
   border: 0;
-  border-top: 1px solid var(--border);
   background: #fff;
+  display: block;
 }
 
 .modal {

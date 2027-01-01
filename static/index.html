@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>COMP1048 Mock Exam — HTML · Flask · SQL</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=dbi2">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-badge">COMP1048</span>
+      <select id="course-select" class="course-select" aria-label="Select course"></select>
       <div>
-        <div class="brand-title">Mock Exam Lab</div>
-        <div class="brand-sub">HTML · Flask · SQL</div>
+        <div id="brand-title" class="brand-title">Mock Exam Lab</div>
+        <div id="brand-sub" class="brand-sub">HTML · Flask · SQL</div>
       </div>
     </div>
 
@@ -62,8 +62,8 @@
       <div class="split">
         <article class="panel spec-panel exam-paper">
           <div class="exam-masthead">
-            <span class="exam-module">COMP1048-E1</span>
-            <span class="exam-uni">UNNC · Databases and Interfaces</span>
+            <span id="exam-module" class="exam-module">COMP1048-E1</span>
+            <span id="exam-uni" class="exam-uni">UNNC · Databases and Interfaces</span>
             <span id="q-marks" class="exam-marks">[5 Marks]</span>
           </div>
           <div id="q-section-line" class="exam-section-line">SECTION A – Web Programming</div>
@@ -138,6 +138,17 @@
             </div>
           </div>
 
+          <div id="preview-panel" class="panel preview-panel" hidden>
+            <div class="panel-bar">
+              <h2>HTML Live Preview</h2>
+              <div style="display:flex; gap:6px;">
+                <button id="preview-refresh" class="btn-ghost btn-sm" type="button">Refresh</button>
+                <button id="preview-close" class="btn-ghost btn-sm" type="button">Hide</button>
+              </div>
+            </div>
+            <iframe id="html-preview" class="html-preview" title="Sandboxed HTML preview" sandbox=""></iframe>
+          </div>
+
           <div class="panel results-panel">
             <div class="panel-bar">
               <h2>Judge Output</h2>
@@ -147,7 +158,6 @@
               <p class="muted">Click <strong>Run &amp; Grade</strong> (or press <kbd>Ctrl + Enter</kbd>) to execute and verify your code.</p>
             </div>
             <div id="sql-tables-out" class="sql-tables-out" hidden></div>
-            <iframe id="html-preview" class="html-preview" title="Sandboxed HTML preview" sandbox hidden></iframe>
           </div>
         </section>
       </div>
@@ -240,6 +250,6 @@
     </table>
   </dialog>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=dbi2"></script>
 </body>
 </html>

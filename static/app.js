@@ -1,4 +1,5 @@
 const STORAGE_KEY = "comp1048_mock_exam_dbi2";
+const COURSE_KEY = "mock_exam_active_course_v1";
 
 const CATEGORIES = [
   { id: "all", label: "All" },
@@ -10,6 +11,9 @@ const CATEGORIES = [
 ];
 
 const state = {
+  courses: [],
+  courseId: "comp1048",
+  courseMeta: null,
   questions: [],
   username: "",
   category: "all",
@@ -21,6 +25,10 @@ const state = {
   history: {}, // id -> { stack: [{ value, start, end }], index, lastPush }
   draftSyncTimer: null,
 };
+
+function courseStorageKey(courseId = state.courseId) {
+  return courseId === "comp1048" ? STORAGE_KEY : `${STORAGE_KEY}:${courseId}`;
+}
 
 function getHistory(id, initialValue = "") {
   if (!state.history[id]) {
@@ -97,12 +105,25 @@ function redoEditor() {
 
 const el = (id) => document.getElementById(id);
 
-function loadPersisted() {
+function loadPersisted(courseId = state.courseId) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
+    const raw = localStorage.getItem(courseStorageKey(courseId));
+    if (!raw) {
+      state.drafts = {};
+      state.status = {};
+      state.results = {};
+      state.history = {};
+      state.category = "all";
+      state.difficulty = "";
+      state.activeId = null;
+      // Reuse the account from the previous bank so cloud sync can load new attempts.
+      const previous = courseId === "comp1048" ? "comp1048_mock_exam_v1" : "comp1048_mock_exam_v1:" + courseId;
+      const previousState = localStorage.getItem(previous);
+      if (previousState) state.username = JSON.parse(previousState).username || state.username;
+      return;
+    }
     const data = JSON.parse(raw);
-    state.username = data.username || "";
+    if (data.username) state.username = data.username;
     state.drafts = data.drafts || {};
     state.status = data.status || {};
     state.results = data.results || {};
@@ -130,8 +151,9 @@ function compactHistory() {
 
 function persist() {
   try {
+    localStorage.setItem(COURSE_KEY, state.courseId);
     localStorage.setItem(
-      STORAGE_KEY,
+      courseStorageKey(state.courseId),
       JSON.stringify({
         username: state.username,
         drafts: state.drafts,
@@ -301,6 +323,23 @@ function gradeLabel(q) {
   return q.kind === "short" ? "Check key points" : q.kind === "rows" ? "Check rows" : "Run & Grade";
 }
 
+function renderHtmlPreview(code, scroll = false) {
+  const panel = el("preview-panel");
+  const frame = el("html-preview");
+  const trimmed = (code || "").trim();
+  frame.srcdoc = trimmed
+    ? code
+    : `<!DOCTYPE html><html><body style="font-family:system-ui,sans-serif;color:#64748b;padding:16px;margin:0;">Preview is empty. Write some HTML in the editor above.</body></html>`;
+  panel.hidden = false;
+  if (scroll) {
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function hideHtmlPreview() {
+  el("preview-panel").hidden = true;
+}
+
 function renderJudgeResult(q, data) {
   const badge = el("score-badge");
   badge.textContent = `${data.score} / ${data.total} checks ${data.passed ? "PASSED" : "FAILED"}`;
@@ -359,10 +398,9 @@ function renderJudgeResult(q, data) {
   }
 
   if (q.kind === "html") {
-    el("html-preview").srcdoc = state.drafts[q.id] ?? el("editor").value;
-    el("html-preview").hidden = false;
+    renderHtmlPreview(state.drafts[q.id] ?? el("editor").value, false);
   } else {
-    el("html-preview").hidden = true;
+    hideHtmlPreview();
   }
 }
 
@@ -461,7 +499,7 @@ function selectQuestion(id) {
   if (state.results[q.id]) {
     renderJudgeResult(q, state.results[q.id]);
   } else {
-    el("html-preview").hidden = true;
+    hideHtmlPreview();
     el("sql-tables-out").hidden = true;
     el("sql-tables-out").innerHTML = "";
     const badge = el("score-badge");
@@ -501,7 +539,12 @@ function scheduleCloudDraftSave(id, code) {
     fetch("/api/draft", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: state.username, id, code }),
+      body: JSON.stringify({
+        course: state.courseId,
+        username: state.username,
+        id,
+        code,
+      }),
     }).catch(() => {});
   }, 800);
 }
@@ -512,7 +555,7 @@ async function performLogin(username) {
   const res = await fetch("/api/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username }),
+    body: JSON.stringify({ course: state.courseId, username }),
   });
   const data = await res.json();
   if (!res.ok) {
@@ -532,7 +575,11 @@ async function performLogin(username) {
   updateProgress();
   renderCategories();
   renderList();
-  if (state.activeId) selectQuestion(state.activeId);
+  if (state.activeId && state.questions.some((q) => q.id === state.activeId)) {
+    selectQuestion(state.activeId);
+  } else if (state.questions.length) {
+    selectQuestion(state.questions[0].id);
+  }
   return true;
 }
 
@@ -542,7 +589,7 @@ async function openLeaderboard() {
   const tbody = el("leaderboard-tbody");
   tbody.innerHTML = '<tr><td colspan="8" class="muted">Loading…</td></tr>';
   try {
-    const res = await fetch("/api/leaderboard");
+    const res = await fetch(`/api/leaderboard?course=${encodeURIComponent(state.courseId)}`);
     const data = await res.json();
     const totals = data.totals || { eazy: 0, medium: 0, hard: 0, ultra: 0, total: 0, points: 0 };
     el("leaderboard-summary").textContent =
@@ -590,7 +637,12 @@ async function runAndGrade() {
     const res = await fetch("/api/grade", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: q.id, code, username: state.username }),
+      body: JSON.stringify({
+        course: state.courseId,
+        id: q.id,
+        code,
+        username: state.username,
+      }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Server error");
@@ -693,6 +745,9 @@ function initEvents() {
       scheduleCloudDraftSave(q.id, editor.value);
       el("save-status").textContent = "Saved";
       recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, false);
+      if (q.kind === "html" && !el("preview-panel").hidden) {
+        renderHtmlPreview(editor.value, false);
+      }
     }
     updateLineNumbers();
   });
@@ -790,10 +845,14 @@ function initEvents() {
 
   el("run-btn").addEventListener("click", runAndGrade);
   el("preview-btn").addEventListener("click", () => {
-    const frame = el("html-preview");
-    frame.srcdoc = editor.value;
-    frame.hidden = !frame.hidden;
+    const q = activeQuestion();
+    if (!q || q.kind !== "html") return;
+    renderHtmlPreview(editor.value, true);
   });
+  el("preview-refresh").addEventListener("click", () => {
+    renderHtmlPreview(editor.value, false);
+  });
+  el("preview-close").addEventListener("click", hideHtmlPreview);
   el("clear-btn").addEventListener("click", () => {
     const q = activeQuestion();
     if (!q) return;
@@ -848,14 +907,24 @@ function initEvents() {
   });
 }
 
-async function init() {
-  loadPersisted();
-  initEvents();
-  const res = await fetch("/api/questions");
+async function loadCourse(courseId) {
+  state.courseId = courseId;
+  loadPersisted(courseId);
+
+  const res = await fetch(`/api/questions?course=${encodeURIComponent(courseId)}`);
   const data = await res.json();
+  state.courseMeta = data.course || null;
   state.questions = data.questions || [];
-  document.querySelector(".brand-sub").textContent = "HTML · Flask · SQL · " + state.questions.length + " questions";
+  if (state.courseMeta) {
+    el("brand-title").textContent = state.courseMeta.code + " Mock Exam Lab";
+    el("brand-sub").textContent = state.courseMeta.subtitle + " · " + state.questions.length + " questions";
+    el("exam-module").textContent = state.courseMeta.examHeader || state.courseMeta.code;
+    el("exam-uni").textContent = "UNNC · " + state.courseMeta.title.replace(/^[^·]+·\s*/, "");
+    document.title = state.courseMeta.code + " " + state.courseMeta.shortName + " Mock Exam";
+  }
+
   const covBody = el("coverage-tbody");
+  covBody.replaceChildren();
   for (const q of state.questions) {
     const tr = document.createElement("tr");
     const jump = document.createElement("button");
@@ -893,6 +962,33 @@ async function init() {
   } else {
     el("login-modal").showModal();
   }
+}
+
+async function init() {
+  initEvents();
+
+  const savedCourse = localStorage.getItem(COURSE_KEY);
+  const cRes = await fetch("/api/courses");
+  const cData = await cRes.json();
+  state.courses = cData.courses || [];
+  const defaultCourse = cData.defaultCourse || "comp1048";
+  const initialCourse =
+    savedCourse && state.courses.some((c) => c.id === savedCourse)
+      ? savedCourse
+      : defaultCourse;
+
+  const sel = el("course-select");
+  sel.innerHTML = "";
+  for (const c of state.courses) {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = `${c.code} ${c.shortName}`;
+    sel.appendChild(opt);
+  }
+  sel.value = initialCourse;
+  sel.addEventListener("change", () => loadCourse(sel.value));
+
+  await loadCourse(initialCourse);
 }
 
 init();

@@ -1,6 +1,7 @@
 """
-COMP1048 Mock Exam App — Flask Server with Accounts, Cloud Sync & Public Leaderboard
-Serves the plain-editor mock exam UI and real execution grader API.
+Modular Mock Exam App — Multi-Course Flask Server
+Courses are completely isolated by `course_id` (questions, grading, progress,
+and leaderboard). Existing COMP 1048 data is automatically migrated.
 """
 
 import json
@@ -9,16 +10,13 @@ import re
 import sqlite3
 from flask import Flask, jsonify, request, send_from_directory
 
-from graders import grade_answer
-from questions import QUESTIONS
+from courses import COURSES, DEFAULT_COURSE_ID, get_course
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DB_PATH = os.environ.get("EXAM_DB_PATH", os.path.join(BASE_DIR, "exam_data.db"))
 
 app = Flask(__name__, static_folder=STATIC_DIR, static_url_path="")
-
-QUESTIONS_BY_ID = {q["id"]: q for q in QUESTIONS}
 USERNAME_RE = re.compile(r"^[\w\u4e00-\u9fff.-]{1,32}$")
 
 
@@ -32,24 +30,63 @@ def get_db():
 def init_db():
     conn = get_db()
     try:
-        conn.executescript(
+        conn.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
                 username TEXT PRIMARY KEY,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-            CREATE TABLE IF NOT EXISTS user_progress (
-                username TEXT NOT NULL,
-                question_id TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT '',
-                code TEXT NOT NULL DEFAULT '',
-                result_json TEXT,
-                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                PRIMARY KEY (username, question_id),
-                FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
-            );
+            )
             """
         )
+        conn.execute("BEGIN IMMEDIATE")
+        # Adopt progress from single-course installations.
+        tbl = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='user_progress'"
+        ).fetchone()
+        if tbl is None:
+            conn.execute(
+                """
+                CREATE TABLE user_progress (
+                    course_id TEXT NOT NULL DEFAULT 'comp1048',
+                    username TEXT NOT NULL,
+                    question_id TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT '',
+                    code TEXT NOT NULL DEFAULT '',
+                    result_json TEXT,
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    PRIMARY KEY (course_id, username, question_id),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+                """
+            )
+        else:
+            cols = [r["name"] for r in conn.execute("PRAGMA table_info(user_progress)").fetchall()]
+            if "course_id" not in cols:
+                # Safe non-destructive migration preserving all existing progress as comp1048
+                conn.execute(
+                    """
+                    CREATE TABLE user_progress_new (
+                        course_id TEXT NOT NULL DEFAULT 'comp1048',
+                        username TEXT NOT NULL,
+                        question_id TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT '',
+                        code TEXT NOT NULL DEFAULT '',
+                        result_json TEXT,
+                        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                        PRIMARY KEY (course_id, username, question_id),
+                        FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    INSERT INTO user_progress_new (course_id, username, question_id, status, code, result_json, updated_at)
+                    SELECT 'comp1048', username, question_id, status, code, result_json, updated_at
+                    FROM user_progress
+                    """
+                )
+                conn.execute("DROP TABLE user_progress")
+                conn.execute("ALTER TABLE user_progress_new RENAME TO user_progress")
         conn.commit()
     finally:
         conn.close()
@@ -65,17 +102,21 @@ def _clean_username(raw):
     return name
 
 
-def _load_user_state(conn, username):
+def _load_user_state(conn, course, username):
     rows = conn.execute(
-        "SELECT question_id, status, code, result_json FROM user_progress WHERE username = ?",
-        (username,),
+        """
+        SELECT question_id, status, code, result_json
+        FROM user_progress
+        WHERE course_id = ? AND username = ?
+        """,
+        (course["id"], username),
     ).fetchall()
     drafts = {}
     status = {}
     results = {}
     for r in rows:
         qid = r["question_id"]
-        if qid not in QUESTIONS_BY_ID:
+        if qid not in course["questionsById"]:
             continue
         if r["code"] is not None:
             drafts[qid] = r["code"]
@@ -112,6 +153,19 @@ def _extract_sample_tables(seed_sql):
     return tables
 
 
+def _serialize_course(c):
+    return {
+        "id": c["id"],
+        "code": c["code"],
+        "shortName": c["shortName"],
+        "title": c["title"],
+        "examHeader": c["examHeader"],
+        "subtitle": c["subtitle"],
+        "coverageTitle": c["coverageTitle"],
+        "questionCount": len(c["questions"]),
+    }
+
+
 def _serialize_question(q):
     given = [q.get("schema", "")]
     given.extend(f"templates/{name}\n{body}" for name, body in q.get("templates", {}).items())
@@ -144,13 +198,31 @@ def index():
 
 @app.route("/api/health")
 def health():
-    return jsonify({"ok": True, "questions": len(QUESTIONS)})
+    default_c = get_course(DEFAULT_COURSE_ID)
+    return jsonify({
+        "ok": True,
+        "courses": len(COURSES),
+        "questions": len(default_c["questions"]),
+    })
+
+
+@app.route("/api/courses")
+def get_courses():
+    return jsonify({
+        "courses": [_serialize_course(c) for c in COURSES],
+        "defaultCourse": DEFAULT_COURSE_ID,
+    })
 
 
 @app.route("/api/questions")
 def get_questions():
+    course = get_course(request.args.get("course"))
+    if not course:
+        return jsonify({"error": "Unknown course"}), 404
     return jsonify({
-        "questions": [_serialize_question(q) for q in QUESTIONS],
+        "course": _serialize_course(course),
+        "questions": [_serialize_question(q) for q in course["questions"]],
+        "htmlCoverage": course["coverage"],
     })
 
 
@@ -158,10 +230,13 @@ def get_questions():
 def login():
     data = request.get_json(silent=True) or {}
     username = _clean_username(data.get("username"))
+    course = get_course(data.get("course"))
     if not username:
         return jsonify({
             "error": "账号需为 1–32 个字符（支持中英文、数字、_ . -）。"
         }), 400
+    if not course:
+        return jsonify({"error": "Unknown course"}), 404
 
     conn = get_db()
     try:
@@ -170,9 +245,10 @@ def login():
         if created:
             conn.execute("INSERT INTO users (username) VALUES (?)", (username,))
             conn.commit()
-        user_state = _load_user_state(conn, username)
+        user_state = _load_user_state(conn, course, username)
         return jsonify({
             "username": username,
+            "course": course["id"],
             "created": created,
             "progress": user_state,
         })
@@ -184,9 +260,10 @@ def login():
 def save_draft():
     data = request.get_json(silent=True) or {}
     username = _clean_username(data.get("username"))
+    course = get_course(data.get("course"))
     qid = data.get("id", "")
     code = data.get("code", "")
-    if not username or qid not in QUESTIONS_BY_ID:
+    if not username or not course or qid not in course["questionsById"]:
         return jsonify({"ok": False}), 400
 
     conn = get_db()
@@ -194,13 +271,13 @@ def save_draft():
         conn.execute("INSERT OR IGNORE INTO users (username) VALUES (?)", (username,))
         conn.execute(
             """
-            INSERT INTO user_progress (username, question_id, code, updated_at)
-            VALUES (?, ?, ?, datetime('now'))
-            ON CONFLICT(username, question_id) DO UPDATE SET
+            INSERT INTO user_progress (course_id, username, question_id, code, updated_at)
+            VALUES (?, ?, ?, ?, datetime('now'))
+            ON CONFLICT(course_id, username, question_id) DO UPDATE SET
                 code = excluded.code,
                 updated_at = datetime('now')
             """,
-            (username, qid, code),
+            (course["id"], username, qid, code),
         )
         conn.commit()
         return jsonify({"ok": True})
@@ -211,14 +288,18 @@ def save_draft():
 @app.route("/api/grade", methods=["POST"])
 def grade():
     data = request.get_json(silent=True) or {}
+    course = get_course(data.get("course"))
+    if not course:
+        return jsonify({"error": "Unknown course"}), 404
+
     qid = data.get("id", "")
     code = data.get("code", "")
     username = _clean_username(data.get("username"))
-    q = QUESTIONS_BY_ID.get(qid)
+    q = course["questionsById"].get(qid)
     if not q:
         return jsonify({"error": f"Unknown question id: {qid}"}), 404
 
-    result = grade_answer(q, code)
+    result = course["grader"](q, code)
 
     if username:
         new_status = "pass" if result["passed"] else "fail"
@@ -227,15 +308,15 @@ def grade():
             conn.execute("INSERT OR IGNORE INTO users (username) VALUES (?)", (username,))
             conn.execute(
                 """
-                INSERT INTO user_progress (username, question_id, status, code, result_json, updated_at)
-                VALUES (?, ?, ?, ?, ?, datetime('now'))
-                ON CONFLICT(username, question_id) DO UPDATE SET
+                INSERT INTO user_progress (course_id, username, question_id, status, code, result_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+                ON CONFLICT(course_id, username, question_id) DO UPDATE SET
                     status = CASE WHEN user_progress.status = 'pass' THEN 'pass' ELSE excluded.status END,
                     code = excluded.code,
                     result_json = excluded.result_json,
                     updated_at = datetime('now')
                 """,
-                (username, qid, new_status, code, json.dumps(result)),
+                (course["id"], username, qid, new_status, code, json.dumps(result)),
             )
             conn.commit()
         finally:
@@ -246,11 +327,20 @@ def grade():
 
 @app.route("/api/leaderboard")
 def leaderboard():
+    course = get_course(request.args.get("course"))
+    if not course:
+        return jsonify({"error": "Unknown course"}), 404
+
     conn = get_db()
     try:
-        users = conn.execute("SELECT username, created_at FROM users").fetchall()
+        users = conn.execute("SELECT username FROM users").fetchall()
         passed_rows = conn.execute(
-            "SELECT username, question_id FROM user_progress WHERE status = 'pass'"
+            """
+            SELECT username, question_id
+            FROM user_progress
+            WHERE course_id = ? AND status = 'pass'
+            """,
+            (course["id"],),
         ).fetchall()
     finally:
         conn.close()
@@ -265,15 +355,12 @@ def leaderboard():
         "Hard": "hard",
         "Boss": "ultra",
     }
-    diff_points = {
-        "eazy": 1,
-        "medium": 2,
-        "hard": 3,
-        "ultra": 4,
-    }
+    diff_points = {"eazy": 1, "medium": 2, "hard": 3, "ultra": 4}
+    qmap = course["questionsById"]
+
     for row in passed_rows:
         uname = row["username"]
-        q = QUESTIONS_BY_ID.get(row["question_id"])
+        q = qmap.get(row["question_id"])
         if uname not in counts or not q:
             continue
         key = diff_map.get(q["difficulty"])
@@ -282,24 +369,22 @@ def leaderboard():
             counts[uname]["total"] += 1
             counts[uname]["points"] += diff_points[key]
 
-    board = [
-        {"username": uname, **stats}
-        for uname, stats in counts.items()
-    ]
+    board = [{"username": uname, **stats} for uname, stats in counts.items()]
     board.sort(
         key=lambda x: (-x["points"], -x["total"], -x["ultra"], -x["hard"], -x["medium"], -x["eazy"], x["username"].lower())
     )
     for idx, entry in enumerate(board, start=1):
         entry["rank"] = idx
 
-    totals_by_diff = {"eazy": 0, "medium": 0, "hard": 0, "ultra": 0, "total": len(QUESTIONS), "points": 0}
-    for q in QUESTIONS:
+    totals_by_diff = {"eazy": 0, "medium": 0, "hard": 0, "ultra": 0, "total": len(course["questions"]), "points": 0}
+    for q in course["questions"]:
         k = diff_map.get(q["difficulty"])
         if k:
             totals_by_diff[k] += 1
             totals_by_diff["points"] += diff_points[k]
 
     return jsonify({
+        "course": course["id"],
         "leaderboard": board,
         "totals": totals_by_diff,
     })
@@ -308,5 +393,5 @@ def leaderboard():
 if __name__ == "__main__":
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "5050"))
-    print(f"COMP1048 Mock Exam App running at http://{host}:{port} ({len(QUESTIONS)} questions)")
+    print(f"Mock Exam App running at http://{host}:{port} ({len(COURSES)} course(s))")
     app.run(host=host, port=port, debug=False)
