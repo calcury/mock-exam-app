@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>COMP1048 Mock Exam — HTML · Flask · SQL</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">COMP1048</span>
+      <div>
+        <div class="brand-title">Mock Exam Lab</div>
+        <div class="brand-sub">HTML (10) · Flask (10) · SQL (CREATE 7 · SELECT 20 · DML 8) · 55 Questions</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <button id="leaderboard-btn" class="btn-ghost btn-sm" type="button">Leaderboard</button>
+      <button id="coverage-btn" class="btn-ghost btn-sm" type="button">Coverage</button>
+
+      <div class="user-box">
+        <span id="user-display" class="user-display">Guest</span>
+        <button id="switch-user-btn" class="btn-ghost btn-sm" type="button">Switch</button>
+      </div>
+
+      <div class="progress-wrap">
+        <span id="progress-text">0 / 55 passed</span>
+        <progress id="progress-bar" value="0" max="55"></progress>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <aside class="sidebar">
+      <div class="cat-tabs" id="cat-tabs" role="tablist" aria-label="Question categories"></div>
+      <div class="filter-row">
+        <select id="diff-filter" aria-label="Filter by difficulty">
+          <option value="">All difficulties</option>
+          <option value="Foundation">Eazy</option>
+          <option value="Exam-style">Medium</option>
+          <option value="Hard">Hard</option>
+          <option value="Boss">Ultra</option>
+        </select>
+      </div>
+      <nav id="question-list" class="q-list" aria-label="Questions"></nav>
+    </aside>
+
+    <section class="content">
+      <div class="q-header">
+        <div>
+          <div class="q-meta" id="q-meta"></div>
+          <h1 id="q-title">Loading…</h1>
+        </div>
+        <div class="q-nav">
+          <button id="prev-btn" class="btn-ghost btn-sm" type="button">← Prev</button>
+          <button id="next-btn" class="btn-ghost btn-sm" type="button">Next →</button>
+        </div>
+      </div>
+
+      <div class="split">
+        <article class="panel spec-panel exam-paper">
+          <div class="exam-masthead">
+            <span class="exam-module">COMP1048-E1</span>
+            <span class="exam-uni">UNNC · Databases and Interfaces</span>
+            <span id="q-marks" class="exam-marks">[5 Marks]</span>
+          </div>
+          <div id="q-section-line" class="exam-section-line">SECTION A – Web Programming</div>
+          <div class="exam-body">
+            <div class="exam-q-lead">
+              <strong id="q-number" class="exam-q-num">1.</strong>
+              <p id="q-prompt" class="exam-prompt"></p>
+            </div>
+            <ul id="q-bullets" class="exam-bullets" hidden></ul>
+          </div>
+
+          <section class="spec-block" id="schema-section" hidden>
+            <h2>Provided Schema / Form</h2>
+            <pre id="q-schema" class="plain-pre"></pre>
+          </section>
+
+          <details id="sample-details" class="disclosure" hidden>
+            <summary>Sample Relations</summary>
+            <div id="q-sample-tables"></div>
+          </details>
+
+          <details id="solution-details" class="disclosure">
+            <summary>Sample Solution</summary>
+            <pre id="q-solution" class="plain-pre"></pre>
+          </details>
+
+          <div class="exam-foot-rule">
+            <span>Turn over / Continue in editor</span>
+            <span id="q-marks-foot">[Total: 5 marks]</span>
+          </div>
+        </article>
+
+        <section class="workspace">
+          <div class="panel editor-panel">
+            <div class="panel-bar">
+              <div class="file-label">
+                <strong id="editor-filename">solution.txt</strong>
+                <span class="no-hl-pill">No syntax highlight</span>
+              </div>
+              <div class="panel-bar-right">
+                <span id="save-status" class="save-status"></span>
+                <button id="clear-btn" class="btn-ghost btn-sm" type="button">Clear</button>
+              </div>
+            </div>
+
+            <div class="editor-wrap">
+              <pre id="line-numbers" class="line-numbers" aria-hidden="true">1</pre>
+              <textarea
+                id="editor"
+                class="plain-editor"
+                aria-label="Plain text code editor (no syntax highlighting)"
+                spellcheck="false"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                wrap="off"
+                placeholder="Write complete code here…"
+              ></textarea>
+            </div>
+
+            <div class="editor-actions">
+              <div class="actions-left">
+                <button id="run-btn" class="btn-primary" type="button">Run &amp; Grade</button>
+                <kbd>Ctrl + Enter</kbd>
+              </div>
+              <button id="preview-btn" class="btn-ghost btn-sm" type="button" hidden>Preview HTML</button>
+            </div>
+          </div>
+
+          <div class="panel results-panel">
+            <div class="panel-bar">
+              <h2>Judge Output</h2>
+              <span id="score-badge" class="score-badge">Not run yet</span>
+            </div>
+            <div id="checks-out" class="checks-out">
+              <p class="muted">Click <strong>Run &amp; Grade</strong> (or press <kbd>Ctrl + Enter</kbd>) to execute and verify your code.</p>
+            </div>
+            <div id="sql-tables-out" class="sql-tables-out" hidden></div>
+            <iframe id="html-preview" class="html-preview" title="Sandboxed HTML preview" sandbox hidden></iframe>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="coverage-modal" class="modal modal-lg">
+    <div class="modal-head">
+      <h2>Section Mastery &amp; Coverage</h2>
+      <button id="coverage-close" class="btn-ghost btn-sm" type="button">Close</button>
+    </div>
+    <p id="coverage-overall" class="muted" style="margin-bottom: 10px;"></p>
+    <table class="data-table mastery-table">
+      <thead>
+        <tr>
+          <th>Section</th>
+          <th>Mastery</th>
+          <th><span class="diff-pill diff-Foundation">Eazy</span></th>
+          <th><span class="diff-pill diff-Exam-style">Medium</span></th>
+          <th><span class="diff-pill diff-Hard">Hard</span></th>
+          <th><span class="diff-pill diff-Boss">Ultra</span></th>
+          <th>Total</th>
+        </tr>
+      </thead>
+      <tbody id="mastery-tbody"></tbody>
+    </table>
+
+    <details class="disclosure" style="margin-top: 14px;">
+      <summary>W09 Lecture 13 — HTML Syntax Checklist</summary>
+      <table class="data-table" style="margin-top: 8px;">
+        <thead>
+          <tr>
+            <th>Topic</th>
+            <th>Syntax Covered</th>
+            <th>Questions</th>
+          </tr>
+        </thead>
+        <tbody id="coverage-tbody"></tbody>
+      </table>
+    </details>
+  </dialog>
+
+  <dialog id="login-modal" class="modal modal-sm">
+    <form id="login-form" method="dialog">
+      <div class="modal-head">
+        <h2>Enter Your Account</h2>
+      </div>
+      <p class="muted" style="margin-bottom: 12px;">
+        无需密码：账号不存在将自动创建，存在则直接登录并同步刷题进度。
+      </p>
+      <input
+        id="login-username"
+        class="login-input"
+        type="text"
+        maxlength="32"
+        placeholder="输入账号（如 zhangsan / 20809605）"
+        required
+        autocomplete="username"
+      >
+      <div id="login-error" class="login-error" hidden></div>
+      <div class="modal-actions">
+        <button id="login-submit" class="btn-primary" type="submit">Enter Lab</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="leaderboard-modal" class="modal">
+    <div class="modal-head">
+      <h2>Public Leaderboard</h2>
+      <div style="display:flex; gap:6px;">
+        <button id="leaderboard-refresh" class="btn-ghost btn-sm" type="button">Refresh</button>
+        <button id="leaderboard-close" class="btn-ghost btn-sm" type="button">Close</button>
+      </div>
+    </div>
+    <p id="leaderboard-summary" class="muted" style="margin-bottom:10px;"></p>
+    <table class="data-table leaderboard-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>User</th>
+          <th><span class="diff-pill diff-Foundation">Eazy</span></th>
+          <th><span class="diff-pill diff-Exam-style">Medium</span></th>
+          <th><span class="diff-pill diff-Hard">Hard</span></th>
+          <th><span class="diff-pill diff-Boss">Ultra</span></th>
+          <th>Total</th>
+          <th>Points</th>
+        </tr>
+      </thead>
+      <tbody id="leaderboard-tbody"></tbody>
+    </table>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# SQLite runtime data (user accounts, progress, leaderboard)
+exam_data.db
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Logs & OS noise
+*.log
+.DS_Store
+Thumbs.db

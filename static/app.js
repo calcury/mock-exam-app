@@ -1,0 +1,866 @@
+const STORAGE_KEY = "comp1048_mock_exam_v1";
+
+const CATEGORIES = [
+  { id: "all", label: "All" },
+  { id: "html", label: "HTML" },
+  { id: "flask", label: "Flask" },
+  { id: "sql-create", label: "SQL CREATE" },
+  { id: "sql-select", label: "SQL SELECT" },
+  { id: "sql-dml", label: "UPDATE/DELETE" },
+];
+
+const state = {
+  questions: [],
+  htmlCoverage: [],
+  username: "",
+  category: "all",
+  difficulty: "",
+  activeId: null,
+  drafts: {},
+  status: {}, // id -> "pass" | "fail"
+  results: {}, // id -> last judge JSON response
+  history: {}, // id -> { stack: [{ value, start, end }], index, lastPush }
+  draftSyncTimer: null,
+};
+
+function getHistory(id, initialValue = "") {
+  if (!state.history[id]) {
+    state.history[id] = {
+      stack: [{ value: initialValue, start: initialValue.length, end: initialValue.length }],
+      index: 0,
+      lastPush: 0,
+    };
+  }
+  return state.history[id];
+}
+
+function recordHistory(id, value, start, end, force = false) {
+  const h = getHistory(id, value);
+  const current = h.stack[h.index];
+  if (current && current.value === value) return;
+
+  const now = Date.now();
+  // Drop redo branch if user typed after undoing
+  if (h.index < h.stack.length - 1) {
+    h.stack = h.stack.slice(0, h.index + 1);
+  }
+
+  // Coalesce rapid typing into fewer undo steps; always snapshot on force (Tab/Clear/paste)
+  const shouldCoalesce = !force && h.stack.length > 1 && now - h.lastPush < 400 &&
+    Math.abs(value.length - current.value.length) <= 2;
+
+  if (shouldCoalesce) {
+    h.stack[h.index] = { value, start, end };
+  } else {
+    h.stack.push({ value, start, end });
+    if (h.stack.length > 200) {
+      h.stack.shift();
+    } else {
+      h.index += 1;
+    }
+    h.lastPush = now;
+  }
+}
+
+function applyHistoryEntry(entry) {
+  const editor = el("editor");
+  const q = activeQuestion();
+  editor.value = entry.value;
+  editor.selectionStart = entry.start;
+  editor.selectionEnd = entry.end;
+  if (q) {
+    state.drafts[q.id] = entry.value;
+    persist();
+    el("save-status").textContent = entry.value ? "Saved locally" : "";
+  }
+  updateLineNumbers();
+}
+
+function undoEditor() {
+  const q = activeQuestion();
+  if (!q) return;
+  const h = getHistory(q.id, el("editor").value);
+  if (h.index > 0) {
+    h.index -= 1;
+    applyHistoryEntry(h.stack[h.index]);
+  }
+}
+
+function redoEditor() {
+  const q = activeQuestion();
+  if (!q) return;
+  const h = getHistory(q.id, el("editor").value);
+  if (h.index < h.stack.length - 1) {
+    h.index += 1;
+    applyHistoryEntry(h.stack[h.index]);
+  }
+}
+
+const el = (id) => document.getElementById(id);
+
+function loadPersisted() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    state.username = data.username || "";
+    state.drafts = data.drafts || {};
+    state.status = data.status || {};
+    state.results = data.results || {};
+    state.history = data.history || {};
+    state.category = data.category || "all";
+    state.difficulty = data.difficulty || "";
+    state.activeId = data.activeId || null;
+  } catch (_) {}
+}
+
+function compactHistory() {
+  const out = {};
+  for (const [id, h] of Object.entries(state.history)) {
+    if (!h || !Array.isArray(h.stack) || !h.stack.length) continue;
+    const keep = 30;
+    const startIdx = Math.max(0, h.stack.length - keep);
+    out[id] = {
+      stack: h.stack.slice(startIdx),
+      index: Math.max(0, h.index - startIdx),
+      lastPush: h.lastPush || 0,
+    };
+  }
+  return out;
+}
+
+function persist() {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        username: state.username,
+        drafts: state.drafts,
+        status: state.status,
+        results: state.results,
+        history: compactHistory(),
+        category: state.category,
+        difficulty: state.difficulty,
+        activeId: state.activeId,
+      })
+    );
+  } catch (_) {}
+}
+
+function filteredQuestions() {
+  return state.questions.filter((q) => {
+    if (state.category !== "all" && q.category !== state.category) return false;
+    if (state.difficulty && q.difficulty !== state.difficulty) return false;
+    return true;
+  });
+}
+
+function updateProgress() {
+  const total = state.questions.length;
+  const passed = state.questions.filter((q) => state.status[q.id] === "pass").length;
+  el("progress-text").textContent = `${passed} / ${total} passed`;
+  el("progress-bar").max = total;
+  el("progress-bar").value = passed;
+}
+
+const DIFF_LABEL = {
+  Foundation: "Eazy",
+  "Exam-style": "Medium",
+  Hard: "Hard",
+  Boss: "Ultra",
+};
+
+const CAT_TAG_LABEL = {
+  html: "HTML",
+  flask: "Flask",
+  "sql-create": "CREATE",
+  "sql-select": "SELECT",
+  "sql-dml": "UPDATE/DEL",
+};
+
+function renderCategories() {
+  const wrap = el("cat-tabs");
+  wrap.innerHTML = "";
+  for (const cat of CATEGORIES) {
+    const count =
+      cat.id === "all"
+        ? state.questions.length
+        : state.questions.filter((q) => q.category === cat.id).length;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cat-tab" + (state.category === cat.id ? " active" : "");
+    const dotHtml = cat.id === "all" ? "" : `<span class="cat-dot cat-dot-${cat.id}"></span>`;
+    btn.innerHTML = `<span class="cat-tab-label">${dotHtml}${cat.label}</span><span>${count}</span>`;
+    btn.addEventListener("click", () => {
+      state.category = cat.id;
+      const list = filteredQuestions();
+      if (list.length && !list.some((q) => q.id === state.activeId)) {
+        selectQuestion(list[0].id);
+      }
+      persist();
+      renderCategories();
+      renderList();
+    });
+    wrap.appendChild(btn);
+  }
+}
+
+function renderList() {
+  const list = el("question-list");
+  list.innerHTML = "";
+  const items = filteredQuestions();
+  if (!items.length) {
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.style.padding = "12px";
+    p.textContent = "No questions match this filter.";
+    list.appendChild(p);
+    return;
+  }
+  for (const q of items) {
+    const st = state.status[q.id];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "q-item" + (q.id === state.activeId ? " active" : "");
+    const dot = document.createElement("span");
+    dot.className = "q-status-dot" + (st === "pass" ? " pass" : st === "fail" ? " fail" : "");
+    dot.textContent = st === "pass" ? "✓" : st === "fail" ? "×" : "";
+
+    const main = document.createElement("div");
+    main.className = "q-item-main";
+    const title = document.createElement("div");
+    title.className = "q-item-title";
+    title.textContent = `${q.code} · ${q.title}`;
+    const sub = document.createElement("div");
+    sub.className = "q-item-sub";
+    const catTag = document.createElement("span");
+    catTag.className = `cat-tag cat-tag-${q.category}`;
+    catTag.textContent = CAT_TAG_LABEL[q.category] || q.category;
+    const diffPill = document.createElement("span");
+    diffPill.className = `diff-pill diff-${q.difficulty}`;
+    diffPill.textContent = DIFF_LABEL[q.difficulty] || q.difficulty;
+    sub.append(catTag, diffPill);
+
+    main.appendChild(title);
+    main.appendChild(sub);
+    btn.appendChild(dot);
+    btn.appendChild(main);
+    btn.addEventListener("click", () => selectQuestion(q.id));
+    list.appendChild(btn);
+  }
+}
+
+function renderTableElement(headers, rows) {
+  const table = document.createElement("table");
+  table.className = "data-table";
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const h of headers) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    for (const cell of row) {
+      const td = document.createElement("td");
+      td.textContent = cell === null || cell === undefined ? "NULL" : String(cell);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  return table;
+}
+
+function updateLineNumbers() {
+  const editor = el("editor");
+  const count = Math.max(1, editor.value.split("\n").length);
+  const nums = [];
+  for (let i = 1; i <= count; i++) nums.push(i);
+  el("line-numbers").textContent = nums.join("\n");
+}
+
+const SECTION_META = {
+  html: "SECTION A – Web Programming",
+  flask: "SECTION A – Web Programming",
+  "sql-select": "SECTION B – Relational Database and SQL",
+  "sql-dml": "SECTION B – Relational Database and SQL",
+  "sql-create": "SECTION C – SQL and Database Design",
+};
+
+const MARKS_BY_DIFFICULTY = {
+  Foundation: 4,
+  "Exam-style": 6,
+  Hard: 8,
+  Boss: 10,
+};
+
+function splitPromptForExamPaper(text) {
+  const sentences = text
+    .split(/(?<=[.;])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (sentences.length <= 1) {
+    return { lead: text, bullets: [] };
+  }
+  return { lead: sentences[0], bullets: sentences.slice(1) };
+}
+
+function renderJudgeResult(q, data) {
+  const badge = el("score-badge");
+  badge.textContent = `${data.score} / ${data.total} checks ${data.passed ? "PASSED" : "FAILED"}`;
+  badge.className = "score-badge " + (data.passed ? "pass" : "fail");
+
+  const out = el("checks-out");
+  out.innerHTML = "";
+  for (const c of data.checks || []) {
+    const row = document.createElement("div");
+    row.className = "check-row " + (c.passed ? "pass" : "fail");
+    const icon = document.createElement("span");
+    icon.className = "check-icon";
+    icon.textContent = c.passed ? "✓" : "×";
+    const body = document.createElement("div");
+    const title = document.createElement("div");
+    title.textContent = c.name;
+    body.appendChild(title);
+    if (c.detail) {
+      const d = document.createElement("div");
+      d.className = "check-detail";
+      d.textContent = c.detail;
+      body.appendChild(d);
+    }
+    row.append(icon, body);
+    out.appendChild(row);
+  }
+
+  const sqlOut = el("sql-tables-out");
+  sqlOut.innerHTML = "";
+  if (data.resultTable || data.expectedTable) {
+    sqlOut.hidden = false;
+    if (data.resultTable) {
+      const lbl = document.createElement("div");
+      lbl.className = "table-card-title";
+      lbl.textContent = "Your Output";
+      sqlOut.appendChild(lbl);
+      sqlOut.appendChild(renderTableElement(data.resultTable.headers, data.resultTable.rows));
+    }
+    if (!data.passed && data.expectedTable) {
+      const lbl = document.createElement("div");
+      lbl.className = "table-card-title";
+      lbl.style.marginTop = "8px";
+      lbl.textContent = "Expected Output";
+      sqlOut.appendChild(lbl);
+      sqlOut.appendChild(renderTableElement(data.expectedTable.headers, data.expectedTable.rows));
+    }
+  } else {
+    sqlOut.hidden = true;
+  }
+
+  if (q.category === "html") {
+    el("html-preview").srcdoc = state.drafts[q.id] ?? el("editor").value;
+    el("html-preview").hidden = false;
+  } else {
+    el("html-preview").hidden = true;
+  }
+}
+
+function selectQuestion(id) {
+  const q = state.questions.find((item) => item.id === id);
+  if (!q) return;
+  state.activeId = id;
+  persist();
+
+  el("q-meta").innerHTML = "";
+  const codeTag = document.createElement("strong");
+  codeTag.textContent = q.code;
+  const catTag = document.createElement("span");
+  catTag.className = `cat-tag cat-tag-${q.category}`;
+  catTag.textContent = CAT_TAG_LABEL[q.category] || q.category;
+  const diff = document.createElement("span");
+  diff.className = `diff-pill diff-${q.difficulty}`;
+  diff.textContent = DIFF_LABEL[q.difficulty] || q.difficulty;
+  const src = document.createElement("span");
+  src.textContent = q.source;
+  el("q-meta").append(codeTag, catTag, diff, src);
+
+  el("q-title").textContent = q.title;
+
+  const marks = MARKS_BY_DIFFICULTY[q.difficulty] ?? 6;
+  const qNum = state.questions.findIndex((item) => item.id === id) + 1;
+  el("q-marks").textContent = `[${marks} Marks]`;
+  el("q-marks-foot").textContent = `[Total: ${marks} marks]`;
+  el("q-section-line").textContent = SECTION_META[q.category] || "SECTION A";
+  el("q-number").textContent = `${qNum}.`;
+
+  const parsed = splitPromptForExamPaper(q.prompt || "");
+  el("q-prompt").textContent = parsed.lead;
+  const bulletsEl = el("q-bullets");
+  bulletsEl.innerHTML = "";
+  if (parsed.bullets.length) {
+    bulletsEl.hidden = false;
+    for (const b of parsed.bullets) {
+      const li = document.createElement("li");
+      li.textContent = b;
+      bulletsEl.appendChild(li);
+    }
+  } else {
+    bulletsEl.hidden = true;
+  }
+
+  if (q.schema) {
+    el("schema-section").hidden = false;
+    el("q-schema").textContent = q.schema;
+  } else {
+    el("schema-section").hidden = true;
+  }
+
+  const sampleDetails = el("sample-details");
+  const sampleWrap = el("q-sample-tables");
+  sampleWrap.innerHTML = "";
+  if (q.sampleTables && q.sampleTables.length) {
+    sampleDetails.hidden = false;
+    sampleDetails.open = false;
+    for (const tbl of q.sampleTables) {
+      const box = document.createElement("div");
+      box.style.marginBottom = "10px";
+      const lbl = document.createElement("div");
+      lbl.className = "table-card-title";
+      lbl.textContent = tbl.name;
+      box.appendChild(lbl);
+      box.appendChild(renderTableElement(tbl.headers, tbl.rows));
+      sampleWrap.appendChild(box);
+    }
+  } else {
+    sampleDetails.hidden = true;
+  }
+
+  el("solution-details").open = false;
+  el("q-solution").textContent = q.solution || "";
+
+  el("editor-filename").textContent = q.filename;
+  const initialDraft = state.drafts[q.id] ?? "";
+  el("editor").value = initialDraft;
+  getHistory(q.id, initialDraft);
+  el("save-status").textContent = initialDraft ? "Saved locally" : "";
+  updateLineNumbers();
+
+  el("preview-btn").hidden = q.category !== "html";
+
+  if (state.results[q.id]) {
+    renderJudgeResult(q, state.results[q.id]);
+  } else {
+    el("html-preview").hidden = true;
+    el("sql-tables-out").hidden = true;
+    el("sql-tables-out").innerHTML = "";
+    const badge = el("score-badge");
+    badge.className = "score-badge";
+    badge.textContent =
+      state.status[q.id] === "pass"
+        ? "Previously passed"
+        : state.status[q.id] === "fail"
+        ? "Needs work"
+        : "Not run yet";
+    if (state.status[q.id] === "pass") badge.classList.add("pass");
+    if (state.status[q.id] === "fail") badge.classList.add("fail");
+    el("checks-out").innerHTML =
+      '<p class="muted">Click <strong>Run &amp; Grade</strong> (or press <kbd>Ctrl + Enter</kbd>) to execute and verify your code.</p>';
+  }
+
+  renderList();
+}
+
+function activeQuestion() {
+  return state.questions.find((q) => q.id === state.activeId);
+}
+
+function scheduleCloudDraftSave(id, code) {
+  if (!state.username) return;
+  if (state.draftSyncTimer) clearTimeout(state.draftSyncTimer);
+  state.draftSyncTimer = setTimeout(() => {
+    fetch("/api/draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: state.username, id, code }),
+    }).catch(() => {});
+  }, 800);
+}
+
+async function performLogin(username) {
+  const errEl = el("login-error");
+  errEl.hidden = true;
+  const res = await fetch("/api/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    errEl.textContent = data.error || "Login failed.";
+    errEl.hidden = false;
+    return false;
+  }
+
+  state.username = data.username;
+  el("user-display").textContent = data.username;
+  const prog = data.progress || {};
+  state.drafts = prog.drafts || {};
+  state.status = prog.status || {};
+  state.results = prog.results || {};
+  state.history = {};
+  persist();
+  updateProgress();
+  renderCategories();
+  renderList();
+  if (state.activeId) selectQuestion(state.activeId);
+  return true;
+}
+
+async function openLeaderboard() {
+  const modal = el("leaderboard-modal");
+  if (!modal.open) modal.showModal();
+  const tbody = el("leaderboard-tbody");
+  tbody.innerHTML = '<tr><td colspan="8" class="muted">Loading…</td></tr>';
+  try {
+    const res = await fetch("/api/leaderboard");
+    const data = await res.json();
+    const totals = data.totals || { eazy: 0, medium: 0, hard: 0, ultra: 0, total: 0, points: 0 };
+    el("leaderboard-summary").textContent =
+      `Scoring: Eazy=1 · Medium=2 · Hard=3 · Ultra=4 | Max: ${totals.points} pts (${totals.total} questions)`;
+    tbody.innerHTML = "";
+    const rows = data.leaderboard || [];
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="muted">No users yet.</td></tr>';
+      return;
+    }
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+      if (r.username === state.username) tr.className = "lb-me";
+      tr.innerHTML = `
+        <td>${r.rank}</td>
+        <td></td>
+        <td>${r.eazy} / ${totals.eazy}</td>
+        <td>${r.medium} / ${totals.medium}</td>
+        <td>${r.hard} / ${totals.hard}</td>
+        <td>${r.ultra} / ${totals.ultra}</td>
+        <td>${r.total} / ${totals.total}</td>
+        <td><strong>${r.points} pts</strong></td>
+      `;
+      tr.children[1].textContent = r.username + (r.username === state.username ? " (you)" : "");
+      tbody.appendChild(tr);
+    }
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">Failed to load leaderboard.</td></tr>`;
+  }
+}
+
+async function runAndGrade() {
+  const q = activeQuestion();
+  if (!q) return;
+  const code = el("editor").value;
+  state.drafts[q.id] = code;
+  persist();
+
+  const btn = el("run-btn");
+  btn.disabled = true;
+  btn.textContent = "Grading…";
+
+  try {
+    const res = await fetch("/api/grade", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: q.id, code, username: state.username }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Server error");
+
+    if (state.status[q.id] !== "pass") {
+      state.status[q.id] = data.passed ? "pass" : "fail";
+    }
+    state.results[q.id] = data;
+    persist();
+    updateProgress();
+    renderList();
+    renderJudgeResult(q, data);
+  } catch (err) {
+    el("checks-out").innerHTML = `<div class="check-row fail"><span class="check-icon">×</span><div>${err.message}</div></div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Run & Grade";
+  }
+}
+
+function stepQuestion(delta) {
+  const list = filteredQuestions();
+  const idx = list.findIndex((q) => q.id === state.activeId);
+  if (idx === -1 || !list.length) return;
+  const next = list[(idx + delta + list.length) % list.length];
+  selectQuestion(next.id);
+}
+
+function formatTimer(sec) {
+  const h = String(Math.floor(sec / 3600)).padStart(2, "0");
+  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+  const s = String(sec % 60).padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
+
+function renderCoverageModal() {
+  const tbody = el("mastery-tbody");
+  tbody.innerHTML = "";
+  const sections = [
+    { id: "html", label: "HTML" },
+    { id: "flask", label: "Flask" },
+    { id: "sql-create", label: "SQL CREATE" },
+    { id: "sql-select", label: "SQL SELECT" },
+    { id: "sql-dml", label: "UPDATE/DELETE" },
+  ];
+  let grandTotal = 0;
+  let grandPassed = 0;
+
+  for (const sec of sections) {
+    const qs = state.questions.filter((q) => q.category === sec.id);
+    const stats = {
+      Foundation: { pass: 0, total: 0 },
+      "Exam-style": { pass: 0, total: 0 },
+      Hard: { pass: 0, total: 0 },
+      Boss: { pass: 0, total: 0 },
+    };
+    let secPass = 0;
+    for (const q of qs) {
+      const d = stats[q.difficulty];
+      if (d) d.total += 1;
+      if (state.status[q.id] === "pass") {
+        secPass += 1;
+        if (d) d.pass += 1;
+      }
+    }
+    const pct = qs.length ? Math.round((secPass / qs.length) * 100) : 0;
+    grandTotal += qs.length;
+    grandPassed += secPass;
+
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><span class="cat-tag cat-tag-${sec.id}">${CAT_TAG_LABEL[sec.id] || sec.label}</span></td>
+      <td>
+        <div class="mastery-bar-wrap">
+          <div class="mastery-bar"><div class="mastery-bar-fill" style="width:${pct}%"></div></div>
+          <span class="mastery-pct">${pct}%</span>
+        </div>
+      </td>
+      <td>${stats.Foundation.pass} / ${stats.Foundation.total}</td>
+      <td>${stats["Exam-style"].pass} / ${stats["Exam-style"].total}</td>
+      <td>${stats.Hard.pass} / ${stats.Hard.total}</td>
+      <td>${stats.Boss.pass} / ${stats.Boss.total}</td>
+      <td><strong>${secPass} / ${qs.length}</strong></td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  const grandPct = grandTotal ? Math.round((grandPassed / grandTotal) * 100) : 0;
+  el("coverage-overall").textContent =
+    `Overall Mastery: ${grandPassed} / ${grandTotal} passed (${grandPct}%)`;
+}
+
+function initEvents() {
+  const editor = el("editor");
+  editor.addEventListener("input", () => {
+    const q = activeQuestion();
+    if (q) {
+      state.drafts[q.id] = editor.value;
+      persist();
+      scheduleCloudDraftSave(q.id, editor.value);
+      el("save-status").textContent = "Saved";
+      recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, false);
+    }
+    updateLineNumbers();
+  });
+
+  editor.addEventListener("scroll", () => {
+    el("line-numbers").scrollTop = editor.scrollTop;
+  });
+
+  editor.addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === "Enter") {
+      e.preventDefault();
+      runAndGrade();
+      return;
+    }
+    if (mod && !e.shiftKey && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undoEditor();
+      return;
+    }
+    if (mod && ((e.shiftKey && e.key.toLowerCase() === "z") || e.key.toLowerCase() === "y")) {
+      e.preventDefault();
+      redoEditor();
+      return;
+    }
+    if (e.key === "Enter" && !mod && !e.altKey) {
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      const lineStart = editor.value.lastIndexOf("\n", start - 1) + 1;
+      const currentLine = editor.value.slice(lineStart, start);
+      const indentMatch = currentLine.match(/^[ \t]*/);
+      const indent = indentMatch ? indentMatch[0] : "";
+      if (indent) {
+        e.preventDefault();
+        const q = activeQuestion();
+        if (q) recordHistory(q.id, editor.value, start, end, true);
+        const insert = "\n" + indent;
+        editor.value = editor.value.slice(0, start) + insert + editor.value.slice(end);
+        editor.selectionStart = editor.selectionEnd = start + insert.length;
+        if (q) {
+          state.drafts[q.id] = editor.value;
+          persist();
+          el("save-status").textContent = "Saved locally";
+          recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, true);
+        }
+        updateLineNumbers();
+      }
+      return;
+    }
+    if (e.key === "Backspace" && !mod && !e.altKey && !e.shiftKey) {
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      if (start === end && start > 0) {
+        const lineStart = editor.value.lastIndexOf("\n", start - 1) + 1;
+        const beforeCursor = editor.value.slice(lineStart, start);
+        if (/^ +$/.test(beforeCursor)) {
+          const q = activeQuestion();
+          const step = q && q.category === "html" ? 2 : 4;
+          if (beforeCursor.length >= step && beforeCursor.length % step === 0) {
+            e.preventDefault();
+            if (q) recordHistory(q.id, editor.value, start, end, true);
+            editor.value = editor.value.slice(0, start - step) + editor.value.slice(end);
+            editor.selectionStart = editor.selectionEnd = start - step;
+            if (q) {
+              state.drafts[q.id] = editor.value;
+              persist();
+              scheduleCloudDraftSave(q.id, editor.value);
+              el("save-status").textContent = "Saved";
+              recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, true);
+            }
+            updateLineNumbers();
+            return;
+          }
+        }
+      }
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const q = activeQuestion();
+      const indent = q && q.category === "html" ? "  " : "    ";
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      if (q) recordHistory(q.id, editor.value, start, end, true);
+      editor.value = editor.value.slice(0, start) + indent + editor.value.slice(end);
+      editor.selectionStart = editor.selectionEnd = start + indent.length;
+      if (q) {
+        state.drafts[q.id] = editor.value;
+        persist();
+        el("save-status").textContent = "Saved locally";
+        recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, true);
+      }
+      updateLineNumbers();
+    }
+  });
+
+  el("run-btn").addEventListener("click", runAndGrade);
+  el("preview-btn").addEventListener("click", () => {
+    const frame = el("html-preview");
+    frame.srcdoc = editor.value;
+    frame.hidden = !frame.hidden;
+  });
+  el("clear-btn").addEventListener("click", () => {
+    const q = activeQuestion();
+    if (!q) return;
+    recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, true);
+    editor.value = "";
+    delete state.drafts[q.id];
+    persist();
+    recordHistory(q.id, "", 0, 0, true);
+    el("save-status").textContent = "Cleared";
+    updateLineNumbers();
+    editor.focus();
+  });
+  el("prev-btn").addEventListener("click", () => stepQuestion(-1));
+  el("next-btn").addEventListener("click", () => stepQuestion(1));
+  el("diff-filter").addEventListener("change", (e) => {
+    state.difficulty = e.target.value;
+    persist();
+    renderList();
+  });
+
+  window.addEventListener("beforeunload", persist);
+  window.addEventListener("pagehide", persist);
+
+  const modal = el("coverage-modal");
+  el("coverage-btn").addEventListener("click", () => {
+    renderCoverageModal();
+    modal.showModal();
+  });
+  el("coverage-close").addEventListener("click", () => modal.close());
+
+  const lbModal = el("leaderboard-modal");
+  el("leaderboard-btn").addEventListener("click", openLeaderboard);
+  el("leaderboard-refresh").addEventListener("click", openLeaderboard);
+  el("leaderboard-close").addEventListener("click", () => lbModal.close());
+
+  const loginModal = el("login-modal");
+  loginModal.addEventListener("cancel", (e) => {
+    if (!state.username) e.preventDefault();
+  });
+  el("switch-user-btn").addEventListener("click", () => {
+    el("login-username").value = state.username || "";
+    el("login-error").hidden = true;
+    loginModal.showModal();
+  });
+  el("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const uname = el("login-username").value.trim();
+    const ok = await performLogin(uname);
+    if (ok) loginModal.close();
+  });
+}
+
+async function init() {
+  loadPersisted();
+  initEvents();
+  const res = await fetch("/api/questions");
+  const data = await res.json();
+  state.questions = data.questions || [];
+  state.htmlCoverage = data.htmlCoverage || [];
+
+  const covBody = el("coverage-tbody");
+  for (const row of state.htmlCoverage) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><strong>${row.topic}</strong></td><td><code>${row.tags}</code></td><td>${row.questions}</td>`;
+    covBody.appendChild(tr);
+  }
+
+  el("diff-filter").value = state.difficulty;
+  renderCategories();
+  updateProgress();
+  if (state.questions.length) {
+    const startId =
+      state.activeId && state.questions.some((q) => q.id === state.activeId)
+        ? state.activeId
+        : state.questions[0].id;
+    selectQuestion(startId);
+  }
+
+  if (state.username) {
+    el("user-display").textContent = state.username;
+    await performLogin(state.username);
+  } else {
+    el("login-modal").showModal();
+  }
+}
+
+init();
