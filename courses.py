@@ -34,6 +34,7 @@ def _prepare_legacy_questions():
     prepared = []
     for raw in LEGACY_RAW_QUESTIONS:
         q = dict(raw)
+        q["_topic_inferred"] = "topic" not in q
         if not q["code"].startswith("L-"):
             q["code"] = f"L-{q['code']}"
         if q["id"] in LEGACY_PROMPTS:

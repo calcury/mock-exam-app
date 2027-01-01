@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>COMP1048 Mock Exam — HTML · Flask · SQL</title>
-  <link rel="stylesheet" href="/style.css?v=dbi2">
+  <link rel="stylesheet" href="/style.css?v=achievements3">
 </head>
 <body>
   <header class="topbar">
@@ -18,6 +18,7 @@
 
     <div class="topbar-controls">
       <button id="leaderboard-btn" class="btn-ghost btn-sm" type="button">Leaderboard</button>
+      <button id="achievements-btn" class="btn-ghost btn-sm" type="button">Achievements</button>
       <button id="coverage-btn" class="btn-ghost btn-sm" type="button">Coverage</button>
 
       <div class="user-box">
@@ -250,6 +251,39 @@
     </table>
   </dialog>
 
-  <script src="/app.js?v=dbi2"></script>
+  <dialog id="achievements-modal" class="modal modal-lg achievements-modal" aria-labelledby="achievements-title">
+    <div class="modal-head">
+      <h2 id="achievements-title">Achievements</h2>
+      <button id="achievements-close" class="btn-ghost btn-sm" type="button">Close</button>
+    </div>
+    <p id="achievements-status" class="muted" role="status">Loading…</p>
+    <div id="achievements-content" hidden>
+      <section class="achievement-section" aria-labelledby="achievements-global-title">
+        <h3 id="achievements-global-title">Global</h3>
+        <div id="achievements-global" class="achievement-grid"></div>
+      </section>
+      <section class="achievement-section" aria-labelledby="achievements-course-title">
+        <h3 id="achievements-course-title">Course</h3>
+        <div id="achievements-course" class="achievement-grid"></div>
+      </section>
+      <section class="achievement-section" aria-labelledby="achievements-hidden-title">
+        <h3 id="achievements-hidden-title">Hidden</h3>
+        <div id="achievements-hidden" class="achievement-grid"></div>
+      </section>
+    </div>
+  </dialog>
+
+  <div id="achievement-toast" class="achievement-toast" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <span id="achievement-toast-icon" class="achievement-toast-icon" aria-hidden="true"></span>
+    <div class="achievement-toast-copy">
+      <span class="achievement-toast-label">ACHIEVEMENT UNLOCKED</span>
+      <strong id="achievement-toast-name"></strong>
+      <span id="achievement-toast-description"></span>
+    </div>
+    <button id="achievement-toast-close" class="achievement-toast-close" type="button" aria-label="Dismiss achievement notification">×</button>
+    <div id="achievement-toast-progress" class="achievement-toast-progress" aria-hidden="true"></div>
+  </div>
+
+  <script src="/app.js?v=achievements3"></script>
 </body>
 </html>

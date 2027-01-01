@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from graders import grade_answer
 from questions import QUESTIONS
+from courses import ALL_QUESTIONS, LEGACY_QUESTIONS
 
 BANK = {q["code"]: q for q in QUESTIONS}
 
@@ -96,7 +97,11 @@ class BankTests(unittest.TestCase):
                 server.init_db()
                 client = server.app.test_client()
                 catalogue = client.get("/api/questions").get_json()["questions"]
-                self.assertEqual(len(catalogue), len(BANK))
+                self.assertEqual(len(QUESTIONS), 80)
+                self.assertEqual(len(LEGACY_QUESTIONS), 55)
+                self.assertEqual(len(catalogue), len(ALL_QUESTIONS))
+                self.assertEqual(len(catalogue), 135)
+                self.assertEqual(len({q["id"] for q in catalogue}), len(catalogue))
                 for q in catalogue:
                     with self.subTest(code=q["code"]):
                         self.assertNotIn("variant",q)
@@ -114,9 +119,9 @@ class BankTests(unittest.TestCase):
                 q = BANK["H1"]
                 client.post("/api/grade",json={**user,"id":q["id"],"code":q["solution"]})
                 progress = client.post("/api/login",json=user).get_json()["progress"]
-                self.assertEqual(progress["status"], {q["id"]:"pass"})
-                self.assertEqual(progress["drafts"], {q["id"]:q["solution"]})
-                self.assertEqual(client.get("/api/leaderboard").get_json()["leaderboard"][0]["total"],1)
+                self.assertEqual(progress["status"], {q["id"]:"pass", "h1":"pass"})
+                self.assertEqual(progress["drafts"], {q["id"]:q["solution"], "h1":"old"})
+                self.assertEqual(client.get("/api/leaderboard").get_json()["leaderboard"][0]["total"],2)
                 self.assertEqual(conn.execute("SELECT code FROM user_progress WHERE question_id='h1'").fetchone()[0],"old")
                 conn.close()
 

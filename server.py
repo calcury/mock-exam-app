@@ -7,16 +7,23 @@ and leaderboard). Existing COMP 1048 data is automatically migrated.
 import json
 import os
 import re
+import secrets
 import sqlite3
-from flask import Flask, jsonify, request, send_from_directory
+from datetime import datetime, timezone
+from flask import Flask, jsonify, request, send_from_directory, session
 
 from courses import COURSES, DEFAULT_COURSE_ID, get_course
+from achievements.backfill import backfill as backfill_achievements
+from achievements.checker import check_after_submission
+from achievements.definitions import BY_CODE, DEFINITIONS
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DB_PATH = os.environ.get("EXAM_DB_PATH", os.path.join(BASE_DIR, "exam_data.db"))
 
 app = Flask(__name__, static_folder=STATIC_DIR, static_url_path="")
+app.secret_key = os.environ.get("EXAM_SESSION_SECRET") or secrets.token_hex(32)
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 USERNAME_RE = re.compile(r"^[\w\u4e00-\u9fff.-]{1,32}$")
 
 
@@ -87,7 +94,32 @@ def init_db():
                 )
                 conn.execute("DROP TABLE user_progress")
                 conn.execute("ALTER TABLE user_progress_new RENAME TO user_progress")
+        conn.execute("""CREATE TABLE IF NOT EXISTS user_achievements (
+            username TEXT NOT NULL,
+            achievement_code TEXT NOT NULL,
+            scope_key TEXT NOT NULL,
+            unlocked_at TEXT NOT NULL,
+            PRIMARY KEY (username, achievement_code, scope_key),
+            FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS submission_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT,
+            course_id TEXT NOT NULL,
+            question_id TEXT NOT NULL,
+            passed INTEGER NOT NULL CHECK (passed IN (0, 1)),
+            submitted_at_utc TEXT NOT NULL,
+            first_submission INTEGER CHECK (first_submission IN (0, 1) OR first_submission IS NULL),
+            legacy_failed INTEGER NOT NULL DEFAULT 0 CHECK (legacy_failed IN (0, 1)),
+            FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+        )""")
+        conn.execute("""CREATE INDEX IF NOT EXISTS submission_user_question
+            ON submission_events(username, course_id, question_id)""")
+        conn.execute("""CREATE INDEX IF NOT EXISTS submission_user_time
+            ON submission_events(username, event_id)""")
+        report = backfill_achievements(conn, COURSES)
         conn.commit()
+        return report
     finally:
         conn.close()
 
@@ -100,6 +132,64 @@ def _clean_username(raw):
     if not name or not USERNAME_RE.match(name):
         return None
     return name
+
+
+def _achievement_payload(code, scope_key=None, unlocked_at=None):
+    definition = BY_CODE[code]
+    return {
+        "code": code,
+        "name": definition[2],
+        "name_zh": definition[1],
+        "description": definition[6],
+        "icon": definition[3],
+        "rarity": definition[4].lower(),
+        "scope": definition[5],
+        "scope_key": scope_key if scope_key is not None else ("global" if definition[5] == "global" else None),
+        "unlocked_at": unlocked_at,
+    }
+
+
+@app.route("/api/achievements/definitions")
+def achievement_definitions():
+    course_id = request.args.get("course")
+    course = get_course(course_id) if course_id else None
+    if course_id and not course:
+        return jsonify({"error": "Unknown course"}), 404
+    definitions = []
+    for definition in DEFINITIONS:
+        if definition[4] == "Secret":
+            definitions.append({"hidden": True, "icon": "?"})
+        else:
+            definitions.append(_achievement_payload(
+                definition[0], course["id"] if course and definition[5] == "course" else None))
+    return jsonify({"definitions": definitions})
+
+
+@app.route("/api/achievements")
+def user_achievements():
+    username = session.get("username")
+    if not username:
+        return jsonify({"error": "Login required"}), 401
+    requested = request.args.get("username")
+    if requested and requested != username:
+        return jsonify({"error": "Cannot read another user's achievements"}), 403
+    course_id = request.args.get("course")
+    if course_id and not get_course(course_id):
+        return jsonify({"error": "Unknown course"}), 404
+    conn = get_db()
+    try:
+        query = """SELECT achievement_code,scope_key,unlocked_at FROM user_achievements
+            WHERE username=?"""
+        params = [username]
+        if course_id:
+            query += " AND scope_key IN ('global', ?)"
+            params.append(get_course(course_id)["id"])
+        rows = conn.execute(query + " ORDER BY unlocked_at, achievement_code", params).fetchall()
+        return jsonify({"username": username, "unlocked": [
+            _achievement_payload(row[0], row[1], row[2]) for row in rows
+        ]})
+    finally:
+        conn.close()
 
 
 def _load_user_state(conn, course, username):
@@ -246,6 +336,7 @@ def login():
             conn.execute("INSERT INTO users (username) VALUES (?)", (username,))
             conn.commit()
         user_state = _load_user_state(conn, course, username)
+        session["username"] = username
         return jsonify({
             "username": username,
             "course": course["id"],
@@ -305,7 +396,21 @@ def grade():
         new_status = "pass" if result["passed"] else "fail"
         conn = get_db()
         try:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute("INSERT OR IGNORE INTO users (username) VALUES (?)", (username,))
+            prior_row = conn.execute("""SELECT status FROM user_progress
+                WHERE course_id=? AND username=? AND question_id=?""",
+                (course["id"], username, qid)).fetchone()
+            prior_status = prior_row[0] if prior_row else None
+            previous_events = conn.execute("""SELECT COUNT(*) FROM submission_events
+                WHERE username=? AND course_id=? AND question_id=?""",
+                (username, course["id"], qid)).fetchone()[0]
+            first_submission = (1 if prior_status in (None, "") else None) if not previous_events else 0
+            prior_passes = conn.execute("""SELECT course_id,question_id FROM user_progress
+                WHERE username=? AND status='pass'""", (username,)).fetchall()
+            registry = {c["id"]: c["questionsById"] for c in COURSES}
+            prior_ultra = any(registry.get(r[0], {}).get(r[1], {}).get("difficulty") == "Boss"
+                              for r in prior_passes)
             conn.execute(
                 """
                 INSERT INTO user_progress (course_id, username, question_id, status, code, result_json, updated_at)
@@ -318,6 +423,33 @@ def grade():
                 """,
                 (course["id"], username, qid, new_status, code, json.dumps(result)),
             )
+            submitted_at = datetime.now(timezone.utc)
+            event = conn.execute("""INSERT INTO submission_events
+                (username,course_id,question_id,passed,submitted_at_utc,first_submission,legacy_failed)
+                VALUES (?,?,?,?,?,?,?)""", (username, course["id"], qid,
+                int(result["passed"]), submitted_at.isoformat(), first_submission,
+                int(not previous_events and prior_status == "fail")))
+            unlocked = check_after_submission(conn, username, COURSES, course, q, event.lastrowid,
+                                              result["passed"], submitted_at, prior_ultra)
+            result["newly_unlocked"] = [
+                _achievement_payload(code, scope_key, submitted_at.isoformat())
+                for code, scope_key in unlocked
+            ]
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+    else:
+        # Preserve anonymous grading while recording every formal submission.
+        result["newly_unlocked"] = []
+        conn = get_db()
+        try:
+            conn.execute("""INSERT INTO submission_events
+                (username,course_id,question_id,passed,submitted_at_utc)
+                VALUES (NULL,?,?,?,?)""", (course["id"], qid, int(result["passed"]),
+                datetime.now(timezone.utc).isoformat()))
             conn.commit()
         finally:
             conn.close()
