@@ -24,6 +24,7 @@ const state = {
   results: {}, // id -> last judge JSON response
   history: {}, // id -> { stack: [{ value, start, end }], index, lastPush }
   draftSyncTimer: null,
+  lastDeleted: { name: "", at: 0 },
 };
 
 function courseStorageKey(courseId = state.courseId) {
@@ -980,6 +981,7 @@ function initEvents() {
         state.draftSyncTimer = null;
       }
       const deletedName = data.deleted || state.username;
+      state.lastDeleted = { name: deletedName.toLowerCase(), at: Date.now() };
       localStorage.removeItem(courseStorageKey(state.courseId));
       state.username = "";
       state.drafts = {};
@@ -994,9 +996,13 @@ function initEvents() {
       if (state.activeId) selectQuestion(state.activeId);
       deleteModal.close();
       el("login-username").value = "";
-      el("login-error").textContent = `已永久删除账号 "${deletedName}"。请输入新账号登录（重新输入同名会创建新账号）。`;
+      el("login-error").textContent = `已永久删除账号 "${deletedName}"。请输入其他账号登录。`;
       el("login-error").hidden = false;
       loginModal.showModal();
+      setTimeout(() => {
+        el("login-username").value = "";
+        el("login-username").focus();
+      }, 120);
     } catch (err) {
       deleteError.textContent = err.message || "Delete failed.";
       deleteError.hidden = false;
@@ -1006,8 +1012,22 @@ function initEvents() {
   el("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const uname = el("login-username").value.trim();
+    if (
+      uname &&
+      state.lastDeleted.name &&
+      uname.toLowerCase() === state.lastDeleted.name &&
+      Date.now() - state.lastDeleted.at < 30000
+    ) {
+      if (!confirm(`账号 "${uname}" 刚刚被删除，确定要重新创建吗？`)) {
+        el("login-username").value = "";
+        return;
+      }
+    }
     const ok = await performLogin(uname);
-    if (ok) loginModal.close();
+    if (ok) {
+      state.lastDeleted = { name: "", at: 0 };
+      loginModal.close();
+    }
   });
 }
 
