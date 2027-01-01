@@ -24,6 +24,7 @@ const state = {
   results: {}, // id -> last judge JSON response
   history: {}, // id -> { stack: [{ value, start, end }], index, lastPush }
   draftSyncTimer: null,
+  lastDeleted: { name: "", at: 0 },
 };
 
 function courseStorageKey(courseId = state.courseId) {
@@ -693,6 +694,7 @@ function selectQuestion(id) {
   updateLineNumbers();
 
   el("preview-btn").hidden = q.kind !== "html";
+  el("manual-grade-btns").hidden = q.kind !== "short";
 
   if (state.results[q.id]) {
     renderJudgeResult(q, state.results[q.id]);
@@ -818,6 +820,36 @@ async function openLeaderboard() {
     }
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="8" class="muted">Failed to load leaderboard.</td></tr>`;
+  }
+}
+
+async function submitManualGrade(newStatus) {
+  const q = activeQuestion();
+  if (!q || q.kind !== "short") return;
+  const code = el("editor").value;
+  state.drafts[q.id] = code;
+  try {
+    const res = await fetch("/api/manual-grade", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        course: state.courseId,
+        id: q.id,
+        status: newStatus,
+        code,
+        username: state.username,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Manual grade failed");
+    state.status[q.id] = newStatus;
+    state.results[q.id] = data;
+    persist();
+    updateProgress();
+    renderList();
+    renderJudgeResult(q, data);
+  } catch (err) {
+    el("checks-out").innerHTML = `<div class="check-row fail"><span class="check-icon">×</span><div>${err.message}</div></div>`;
   }
 }
 
@@ -1050,6 +1082,8 @@ function initEvents() {
   });
 
   el("run-btn").addEventListener("click", runAndGrade);
+  el("manual-pass-btn").addEventListener("click", () => submitManualGrade("pass"));
+  el("manual-fail-btn").addEventListener("click", () => submitManualGrade("fail"));
   el("preview-btn").addEventListener("click", () => {
     const q = activeQuestion();
     if (!q || q.kind !== "html") return;
@@ -1126,11 +1160,101 @@ function initEvents() {
     el("login-error").hidden = true;
     loginModal.showModal();
   });
+  const deleteModal = el("delete-user-modal");
+  const deleteInput = el("delete-confirm-input");
+  const deleteSubmit = el("delete-user-submit");
+  const deleteError = el("delete-user-error");
+
+  function syncDeleteButton() {
+    const typed = deleteInput.value.trim().toLowerCase();
+    const target = (state.username || "").trim().toLowerCase();
+    deleteSubmit.disabled = !target || typed !== target;
+  }
+
+  el("delete-user-btn").addEventListener("click", () => {
+    if (!state.username) return;
+    el("delete-target-name").textContent = state.username;
+    deleteInput.value = "";
+    deleteError.hidden = true;
+    syncDeleteButton();
+    deleteModal.showModal();
+    deleteInput.focus();
+  });
+  deleteInput.addEventListener("input", () => {
+    deleteError.hidden = true;
+    syncDeleteButton();
+  });
+  el("delete-user-cancel").addEventListener("click", () => deleteModal.close());
+  el("delete-user-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const confirmUsername = deleteInput.value.trim();
+    try {
+      const res = await fetch("/api/user/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: state.username,
+          confirmUsername,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        deleteError.textContent = data.error || "Delete failed.";
+        deleteError.hidden = false;
+        return;
+      }
+      if (state.draftSyncTimer) {
+        clearTimeout(state.draftSyncTimer);
+        state.draftSyncTimer = null;
+      }
+      const deletedName = data.deleted || state.username;
+      state.lastDeleted = { name: deletedName.toLowerCase(), at: Date.now() };
+      localStorage.removeItem(courseStorageKey(state.courseId));
+      state.username = "";
+      state.drafts = {};
+      state.status = {};
+      state.results = {};
+      state.history = {};
+      el("user-display").textContent = "Guest";
+      persist();
+      updateProgress();
+      renderCategories();
+      renderList();
+      if (state.activeId) selectQuestion(state.activeId);
+      deleteModal.close();
+      el("login-username").value = "";
+      el("login-error").textContent = `已永久删除账号 "${deletedName}"。请输入其他账号登录。`;
+      el("login-error").hidden = false;
+      loginModal.showModal();
+      setTimeout(() => {
+        el("login-username").value = "";
+        el("login-username").focus();
+      }, 120);
+    } catch (err) {
+      deleteError.textContent = err.message || "Delete failed.";
+      deleteError.hidden = false;
+    }
+  });
+
   el("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const uname = el("login-username").value.trim();
+    if (
+      uname &&
+      state.lastDeleted.name &&
+      uname.toLowerCase() === state.lastDeleted.name &&
+      Date.now() - state.lastDeleted.at < 30000
+    ) {
+      if (!confirm(`账号 "${uname}" 刚刚被删除，确定要重新创建吗？`)) {
+        el("login-username").value = "";
+        return;
+      }
+    }
     const ok = await performLogin(uname);
-    if (ok) loginModal.close();
+    if (ok) {
+      state.lastDeleted = { name: "", at: 0 };
+      loginModal.close();
+    }
   });
 }
 

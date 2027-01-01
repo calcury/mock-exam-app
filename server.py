@@ -330,19 +330,50 @@ def login():
 
     conn = get_db()
     try:
-        existing = conn.execute("SELECT username FROM users WHERE username = ?", (username,)).fetchone()
+        existing = conn.execute(
+            "SELECT username FROM users WHERE LOWER(username) = LOWER(?)",
+            (username,),
+        ).fetchone()
         created = existing is None
+        canonical = username if created else existing["username"]
         if created:
-            conn.execute("INSERT INTO users (username) VALUES (?)", (username,))
+            conn.execute("INSERT INTO users (username) VALUES (?)", (canonical,))
             conn.commit()
-        user_state = _load_user_state(conn, course, username)
-        session["username"] = username
+        user_state = _load_user_state(conn, course, canonical)
+        session["username"] = canonical
         return jsonify({
-            "username": username,
+            "username": canonical,
             "course": course["id"],
             "created": created,
             "progress": user_state,
         })
+    finally:
+        conn.close()
+
+
+@app.route("/api/user/delete", methods=["POST"])
+def delete_user():
+    data = request.get_json(silent=True) or {}
+    username = _clean_username(data.get("username"))
+    confirm = (data.get("confirmUsername") or "").strip()
+    if not username:
+        return jsonify({"error": "Invalid username."}), 400
+    if not confirm or confirm.lower() != username.lower():
+        return jsonify({"error": "确认用户名不匹配，请输入完整用户名（不区分大小写）。"}), 400
+
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT username FROM users WHERE LOWER(username) = LOWER(?)",
+            (username,),
+        ).fetchone()
+        if not row:
+            return jsonify({"error": f"用户 '{username}' 不存在。"}), 404
+        canonical = row["username"]
+        conn.execute("DELETE FROM user_progress WHERE LOWER(username) = LOWER(?)", (canonical,))
+        conn.execute("DELETE FROM users WHERE LOWER(username) = LOWER(?)", (canonical,))
+        conn.commit()
+        return jsonify({"ok": True, "deleted": canonical})
     finally:
         conn.close()
 
@@ -359,7 +390,13 @@ def save_draft():
 
     conn = get_db()
     try:
-        conn.execute("INSERT OR IGNORE INTO users (username) VALUES (?)", (username,))
+        exists = conn.execute(
+            "SELECT username FROM users WHERE LOWER(username) = LOWER(?)",
+            (username,),
+        ).fetchone()
+        if not exists:
+            return jsonify({"ok": False, "error": "User does not exist"}), 404
+        canonical = exists["username"]
         conn.execute(
             """
             INSERT INTO user_progress (course_id, username, question_id, code, updated_at)
@@ -368,7 +405,7 @@ def save_draft():
                 code = excluded.code,
                 updated_at = datetime('now')
             """,
-            (course["id"], username, qid, code),
+            (course["id"], canonical, qid, code),
         )
         conn.commit()
         return jsonify({"ok": True})
@@ -450,6 +487,63 @@ def grade():
                 (username,course_id,question_id,passed,submitted_at_utc)
                 VALUES (NULL,?,?,?,?)""", (course["id"], qid, int(result["passed"]),
                 datetime.now(timezone.utc).isoformat()))
+            conn.commit()
+        finally:
+            conn.close()
+
+    return jsonify(result)
+
+
+@app.route("/api/manual-grade", methods=["POST"])
+def manual_grade():
+    data = request.get_json(silent=True) or {}
+    course = get_course(data.get("course"))
+    if not course:
+        return jsonify({"error": "Unknown course"}), 404
+
+    qid = data.get("id", "")
+    new_status = data.get("status", "")
+    code = data.get("code", "")
+    username = _clean_username(data.get("username"))
+    q = course["questionsById"].get(qid)
+    if not q:
+        return jsonify({"error": f"Unknown question id: {qid}"}), 404
+    if q.get("kind") != "short":
+        return jsonify({"error": "Manual grading is only available for short-answer questions."}), 400
+    if new_status not in ("pass", "fail"):
+        return jsonify({"error": "Status must be 'pass' or 'fail'."}), 400
+
+    passed = new_status == "pass"
+    result = {
+        "passed": passed,
+        "score": 1 if passed else 0,
+        "total": 1,
+        "manual": True,
+        "checks": [
+            {
+                "name": "Manual grading: Marked as Correct" if passed else "Manual grading: Marked as Incorrect",
+                "passed": passed,
+                "detail": "Manually graded by user.",
+            }
+        ],
+    }
+
+    if username:
+        conn = get_db()
+        try:
+            conn.execute("INSERT OR IGNORE INTO users (username) VALUES (?)", (username,))
+            conn.execute(
+                """
+                INSERT INTO user_progress (course_id, username, question_id, status, code, result_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+                ON CONFLICT(course_id, username, question_id) DO UPDATE SET
+                    status = excluded.status,
+                    code = excluded.code,
+                    result_json = excluded.result_json,
+                    updated_at = datetime('now')
+                """,
+                (course["id"], username, qid, new_status, code, json.dumps(result)),
+            )
             conn.commit()
         finally:
             conn.close()
