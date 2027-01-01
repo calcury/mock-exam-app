@@ -2,10 +2,79 @@
 Course Registry for the Modular Mock Exam App.
 Each course is completely isolated (questions, coverage checklist, graders,
 user progress, and leaderboard). To add a new course later, add an entry here.
+
+COMP 1048 combines:
+  - The rebuilt 80-question practice bank (`dbi2-*`) from `questions.py`
+  - The original 55-question legacy bank (`L-H*`, `L-F*`, `L-C*`, `L-S*`, `L-D*`)
+    from `legacy_questions.py` so no existing questions or user progress are lost.
 """
 
 from graders import grade_answer
-from questions import QUESTIONS
+from legacy_graders import (
+    grade_flask as legacy_grade_flask,
+    grade_html as legacy_grade_html,
+    grade_sql as legacy_grade_sql,
+)
+from legacy_questions import HTML_COVERAGE as LEGACY_HTML_COVERAGE
+from legacy_questions import QUESTIONS as LEGACY_RAW_QUESTIONS
+from questions import QUESTIONS as NEW_QUESTIONS
+
+_MARKS_BY_DIFF = {
+    "Foundation": 4,
+    "Exam-style": 6,
+    "Hard": 8,
+    "Boss": 10,
+}
+
+_CAT_ORDER = ("html", "flask", "sql-create", "sql-select", "sql-dml")
+
+
+def _prepare_legacy_questions():
+    prepared = []
+    for raw in LEGACY_RAW_QUESTIONS:
+        q = dict(raw)
+        if not q["code"].startswith("L-"):
+            q["code"] = f"L-{q['code']}"
+        q.setdefault("topic", q.get("source", "Legacy Practice"))
+        q.setdefault("marks", _MARKS_BY_DIFF.get(q.get("difficulty"), 6))
+        q.setdefault("kind", "html" if q["category"] == "html" else ("flask" if q["category"] == "flask" else "sql"))
+        prepared.append(q)
+    return prepared
+
+
+LEGACY_QUESTIONS = _prepare_legacy_questions()
+
+
+def _combine_by_category(new_qs, legacy_qs):
+    grouped = {cat: [] for cat in _CAT_ORDER}
+    for q in new_qs:
+        grouped[q["category"]].append(q)
+    for q in legacy_qs:
+        grouped[q["category"]].append(q)
+    out = []
+    for cat in _CAT_ORDER:
+        out.extend(grouped[cat])
+    return out
+
+
+ALL_QUESTIONS = _combine_by_category(NEW_QUESTIONS, LEGACY_QUESTIONS)
+
+
+def _grade_combined(q, code):
+    if q["id"].startswith("dbi2-"):
+        return grade_answer(q, code)
+    if q["category"] == "html":
+        return legacy_grade_html(q["id"], code)
+    if q["category"] == "flask":
+        return legacy_grade_flask(q["id"], code)
+    return legacy_grade_sql(q, code)
+
+
+COMBINED_COVERAGE = [
+    {"topic": q["topic"], "tags": q["source"], "questions": q["code"]}
+    for q in NEW_QUESTIONS
+    if q["category"] == "html"
+] + LEGACY_HTML_COVERAGE
 
 
 COURSES = [
@@ -15,13 +84,12 @@ COURSES = [
         "shortName": "DBI",
         "title": "COMP 1048 · Databases and Interfaces",
         "examHeader": "COMP1048-E1",
-        "subtitle": "HTML · Flask · SQL",
-        "questions": QUESTIONS,
-        "questionsById": {q["id"]: q for q in QUESTIONS},
-        "coverage": [{"topic": q["topic"], "tags": q["source"], "questions": q["code"]}
-                     for q in QUESTIONS if q["category"] == "html"],
+        "subtitle": "HTML (25) · Flask (24) · SQL (CREATE 19 · SELECT 48 · DML 19)",
+        "questions": ALL_QUESTIONS,
+        "questionsById": {q["id"]: q for q in ALL_QUESTIONS},
+        "coverage": COMBINED_COVERAGE,
         "coverageTitle": "Questions by topic and lecture",
-        "grader": grade_answer,
+        "grader": _grade_combined,
     },
 ]
 
