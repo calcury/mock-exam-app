@@ -299,7 +299,13 @@ def save_draft():
 
     conn = get_db()
     try:
-        conn.execute("INSERT OR IGNORE INTO users (username) VALUES (?)", (username,))
+        exists = conn.execute(
+            "SELECT username FROM users WHERE LOWER(username) = LOWER(?)",
+            (username,),
+        ).fetchone()
+        if not exists:
+            return jsonify({"ok": False, "error": "User does not exist"}), 404
+        canonical = exists["username"]
         conn.execute(
             """
             INSERT INTO user_progress (course_id, username, question_id, code, updated_at)
@@ -308,7 +314,7 @@ def save_draft():
                 code = excluded.code,
                 updated_at = datetime('now')
             """,
-            (course["id"], username, qid, code),
+            (course["id"], canonical, qid, code),
         )
         conn.commit()
         return jsonify({"ok": True})

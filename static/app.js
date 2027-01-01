@@ -975,6 +975,11 @@ function initEvents() {
         deleteError.hidden = false;
         return;
       }
+      if (state.draftSyncTimer) {
+        clearTimeout(state.draftSyncTimer);
+        state.draftSyncTimer = null;
+      }
+      const deletedName = data.deleted || state.username;
       localStorage.removeItem(courseStorageKey(state.courseId));
       state.username = "";
       state.drafts = {};
@@ -989,7 +994,8 @@ function initEvents() {
       if (state.activeId) selectQuestion(state.activeId);
       deleteModal.close();
       el("login-username").value = "";
-      el("login-error").hidden = true;
+      el("login-error").textContent = `已永久删除账号 "${deletedName}"。请输入新账号登录（重新输入同名会创建新账号）。`;
+      el("login-error").hidden = false;
       loginModal.showModal();
     } catch (err) {
       deleteError.textContent = err.message || "Delete failed.";
