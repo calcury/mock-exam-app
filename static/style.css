@@ -896,6 +896,42 @@ kbd {
   color: var(--fail);
 }
 
+.manual-grade-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-manual {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #fff;
+  cursor: pointer;
+}
+
+.btn-manual-pass {
+  color: var(--pass);
+  border-color: var(--pass-border);
+  background: var(--pass-bg);
+}
+
+.btn-manual-pass:hover {
+  background: #dcfce7;
+}
+
+.btn-manual-fail {
+  color: var(--fail);
+  border-color: var(--fail-border);
+  background: var(--fail-bg);
+}
+
+.btn-manual-fail:hover {
+  background: #fee2e2;
+}
+
 .checks-out {
   padding: 12px;
   display: flex;

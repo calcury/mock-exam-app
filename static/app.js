@@ -495,6 +495,7 @@ function selectQuestion(id) {
   updateLineNumbers();
 
   el("preview-btn").hidden = q.kind !== "html";
+  el("manual-grade-btns").hidden = q.kind !== "short";
 
   if (state.results[q.id]) {
     renderJudgeResult(q, state.results[q.id]);
@@ -618,6 +619,36 @@ async function openLeaderboard() {
     }
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="8" class="muted">Failed to load leaderboard.</td></tr>`;
+  }
+}
+
+async function submitManualGrade(newStatus) {
+  const q = activeQuestion();
+  if (!q || q.kind !== "short") return;
+  const code = el("editor").value;
+  state.drafts[q.id] = code;
+  try {
+    const res = await fetch("/api/manual-grade", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        course: state.courseId,
+        id: q.id,
+        status: newStatus,
+        code,
+        username: state.username,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Manual grade failed");
+    state.status[q.id] = newStatus;
+    state.results[q.id] = data;
+    persist();
+    updateProgress();
+    renderList();
+    renderJudgeResult(q, data);
+  } catch (err) {
+    el("checks-out").innerHTML = `<div class="check-row fail"><span class="check-icon">×</span><div>${err.message}</div></div>`;
   }
 }
 
@@ -844,6 +875,8 @@ function initEvents() {
   });
 
   el("run-btn").addEventListener("click", runAndGrade);
+  el("manual-pass-btn").addEventListener("click", () => submitManualGrade("pass"));
+  el("manual-fail-btn").addEventListener("click", () => submitManualGrade("fail"));
   el("preview-btn").addEventListener("click", () => {
     const q = activeQuestion();
     if (!q || q.kind !== "html") return;

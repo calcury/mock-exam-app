@@ -152,7 +152,13 @@
           <div class="panel results-panel">
             <div class="panel-bar">
               <h2>Judge Output</h2>
-              <span id="score-badge" class="score-badge">Not run yet</span>
+              <div class="panel-bar-right">
+                <div id="manual-grade-btns" class="manual-grade-btns" hidden>
+                  <button id="manual-pass-btn" class="btn-manual btn-manual-pass" type="button">✓ 判对</button>
+                  <button id="manual-fail-btn" class="btn-manual btn-manual-fail" type="button">× 判错</button>
+                </div>
+                <span id="score-badge" class="score-badge">Not run yet</span>
+              </div>
             </div>
             <div id="checks-out" class="checks-out">
               <p class="muted">Click <strong>Run &amp; Grade</strong> (or press <kbd>Ctrl + Enter</kbd>) to execute and verify your code.</p>

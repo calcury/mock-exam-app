@@ -325,6 +325,63 @@ def grade():
     return jsonify(result)
 
 
+@app.route("/api/manual-grade", methods=["POST"])
+def manual_grade():
+    data = request.get_json(silent=True) or {}
+    course = get_course(data.get("course"))
+    if not course:
+        return jsonify({"error": "Unknown course"}), 404
+
+    qid = data.get("id", "")
+    new_status = data.get("status", "")
+    code = data.get("code", "")
+    username = _clean_username(data.get("username"))
+    q = course["questionsById"].get(qid)
+    if not q:
+        return jsonify({"error": f"Unknown question id: {qid}"}), 404
+    if q.get("kind") != "short":
+        return jsonify({"error": "Manual grading is only available for short-answer questions."}), 400
+    if new_status not in ("pass", "fail"):
+        return jsonify({"error": "Status must be 'pass' or 'fail'."}), 400
+
+    passed = new_status == "pass"
+    result = {
+        "passed": passed,
+        "score": 1 if passed else 0,
+        "total": 1,
+        "manual": True,
+        "checks": [
+            {
+                "name": "Manual grading: Marked as Correct" if passed else "Manual grading: Marked as Incorrect",
+                "passed": passed,
+                "detail": "Manually graded by user.",
+            }
+        ],
+    }
+
+    if username:
+        conn = get_db()
+        try:
+            conn.execute("INSERT OR IGNORE INTO users (username) VALUES (?)", (username,))
+            conn.execute(
+                """
+                INSERT INTO user_progress (course_id, username, question_id, status, code, result_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+                ON CONFLICT(course_id, username, question_id) DO UPDATE SET
+                    status = excluded.status,
+                    code = excluded.code,
+                    result_json = excluded.result_json,
+                    updated_at = datetime('now')
+                """,
+                (course["id"], username, qid, new_status, code, json.dumps(result)),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    return jsonify(result)
+
+
 @app.route("/api/leaderboard")
 def leaderboard():
     course = get_course(request.args.get("course"))
