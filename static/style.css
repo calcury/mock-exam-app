@@ -461,6 +461,39 @@ progress {
   justify-content: flex-end;
 }
 
+.btn-danger-ghost {
+  background: #fff;
+  color: var(--fail);
+  border: 1px solid var(--fail-border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.btn-danger-ghost:hover {
+  background: var(--fail-bg);
+}
+
+.btn-danger {
+  background: var(--fail);
+  color: #fff;
+  border: 1px solid var(--fail);
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.btn-danger:hover {
+  background: #991b1b;
+}
+
+.btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .leaderboard-table th,
 .leaderboard-table td {
   text-align: center;

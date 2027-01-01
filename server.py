@@ -240,18 +240,49 @@ def login():
 
     conn = get_db()
     try:
-        existing = conn.execute("SELECT username FROM users WHERE username = ?", (username,)).fetchone()
+        existing = conn.execute(
+            "SELECT username FROM users WHERE LOWER(username) = LOWER(?)",
+            (username,),
+        ).fetchone()
         created = existing is None
+        canonical = username if created else existing["username"]
         if created:
-            conn.execute("INSERT INTO users (username) VALUES (?)", (username,))
+            conn.execute("INSERT INTO users (username) VALUES (?)", (canonical,))
             conn.commit()
-        user_state = _load_user_state(conn, course, username)
+        user_state = _load_user_state(conn, course, canonical)
         return jsonify({
-            "username": username,
+            "username": canonical,
             "course": course["id"],
             "created": created,
             "progress": user_state,
         })
+    finally:
+        conn.close()
+
+
+@app.route("/api/user/delete", methods=["POST"])
+def delete_user():
+    data = request.get_json(silent=True) or {}
+    username = _clean_username(data.get("username"))
+    confirm = (data.get("confirmUsername") or "").strip()
+    if not username:
+        return jsonify({"error": "Invalid username."}), 400
+    if not confirm or confirm.lower() != username.lower():
+        return jsonify({"error": "确认用户名不匹配，请输入完整用户名（不区分大小写）。"}), 400
+
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT username FROM users WHERE LOWER(username) = LOWER(?)",
+            (username,),
+        ).fetchone()
+        if not row:
+            return jsonify({"error": f"用户 '{username}' 不存在。"}), 404
+        canonical = row["username"]
+        conn.execute("DELETE FROM user_progress WHERE LOWER(username) = LOWER(?)", (canonical,))
+        conn.execute("DELETE FROM users WHERE LOWER(username) = LOWER(?)", (canonical,))
+        conn.commit()
+        return jsonify({"ok": True, "deleted": canonical})
     finally:
         conn.close()
 

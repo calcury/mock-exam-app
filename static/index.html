@@ -23,6 +23,7 @@
       <div class="user-box">
         <span id="user-display" class="user-display">Guest</span>
         <button id="switch-user-btn" class="btn-ghost btn-sm" type="button">Switch</button>
+        <button id="delete-user-btn" class="btn-danger-ghost btn-sm" type="button" title="Delete account">Delete</button>
       </div>
 
       <div class="progress-wrap">
@@ -226,6 +227,34 @@
       <div id="login-error" class="login-error" hidden></div>
       <div class="modal-actions">
         <button id="login-submit" class="btn-primary" type="submit">Enter Lab</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-user-modal" class="modal modal-sm">
+    <form id="delete-user-form" method="dialog">
+      <div class="modal-head">
+        <h2>Delete Account</h2>
+        <button id="delete-user-cancel" class="btn-ghost btn-sm" type="button">Cancel</button>
+      </div>
+      <p class="muted" style="margin-bottom: 10px;">
+        此操作将永久删除账号 <strong id="delete-target-name"></strong> 及其在所有课程中的做题记录与榜单积分。
+      </p>
+      <p class="muted" style="margin-bottom: 10px;">
+        请输入完整用户名以确认删除（不区分大小写）：
+      </p>
+      <input
+        id="delete-confirm-input"
+        class="login-input"
+        type="text"
+        maxlength="32"
+        placeholder="输入完整用户名确认"
+        required
+        autocomplete="off"
+      >
+      <div id="delete-user-error" class="login-error" hidden></div>
+      <div class="modal-actions" style="gap: 8px;">
+        <button id="delete-user-submit" class="btn-danger" type="submit" disabled>Confirm Delete</button>
       </div>
     </form>
   </dialog>

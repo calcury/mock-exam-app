@@ -932,6 +932,71 @@ function initEvents() {
     el("login-error").hidden = true;
     loginModal.showModal();
   });
+  const deleteModal = el("delete-user-modal");
+  const deleteInput = el("delete-confirm-input");
+  const deleteSubmit = el("delete-user-submit");
+  const deleteError = el("delete-user-error");
+
+  function syncDeleteButton() {
+    const typed = deleteInput.value.trim().toLowerCase();
+    const target = (state.username || "").trim().toLowerCase();
+    deleteSubmit.disabled = !target || typed !== target;
+  }
+
+  el("delete-user-btn").addEventListener("click", () => {
+    if (!state.username) return;
+    el("delete-target-name").textContent = state.username;
+    deleteInput.value = "";
+    deleteError.hidden = true;
+    syncDeleteButton();
+    deleteModal.showModal();
+    deleteInput.focus();
+  });
+  deleteInput.addEventListener("input", () => {
+    deleteError.hidden = true;
+    syncDeleteButton();
+  });
+  el("delete-user-cancel").addEventListener("click", () => deleteModal.close());
+  el("delete-user-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const confirmUsername = deleteInput.value.trim();
+    try {
+      const res = await fetch("/api/user/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: state.username,
+          confirmUsername,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        deleteError.textContent = data.error || "Delete failed.";
+        deleteError.hidden = false;
+        return;
+      }
+      localStorage.removeItem(courseStorageKey(state.courseId));
+      state.username = "";
+      state.drafts = {};
+      state.status = {};
+      state.results = {};
+      state.history = {};
+      el("user-display").textContent = "Guest";
+      persist();
+      updateProgress();
+      renderCategories();
+      renderList();
+      if (state.activeId) selectQuestion(state.activeId);
+      deleteModal.close();
+      el("login-username").value = "";
+      el("login-error").hidden = true;
+      loginModal.showModal();
+    } catch (err) {
+      deleteError.textContent = err.message || "Delete failed.";
+      deleteError.hidden = false;
+    }
+  });
+
   el("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const uname = el("login-username").value.trim();
