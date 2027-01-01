@@ -1,4 +1,4 @@
-const STORAGE_KEY = "comp1048_mock_exam_v1";
+const STORAGE_KEY = "comp1048_mock_exam_dbi2";
 
 const CATEGORIES = [
   { id: "all", label: "All" },
@@ -11,7 +11,6 @@ const CATEGORIES = [
 
 const state = {
   questions: [],
-  htmlCoverage: [],
   username: "",
   category: "all",
   difficulty: "",
@@ -164,7 +163,7 @@ function updateProgress() {
 }
 
 const DIFF_LABEL = {
-  Foundation: "Eazy",
+  Foundation: "Easy",
   "Exam-style": "Medium",
   Hard: "Hard",
   Boss: "Ultra",
@@ -293,31 +292,29 @@ const SECTION_META = {
   "sql-create": "SECTION C – SQL and Database Design",
 };
 
-const MARKS_BY_DIFFICULTY = {
-  Foundation: 4,
-  "Exam-style": 6,
-  Hard: 8,
-  Boss: 10,
+const ANSWER_TYPES = {
+  html: "HTML document", flask: "Flask route", template: "Jinja template",
+  sql: "SQLite", short: "Short answer", rows: "Query output",
 };
 
-function splitPromptForExamPaper(text) {
-  const sentences = text
-    .split(/(?<=[.;])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (sentences.length <= 1) {
-    return { lead: text, bullets: [] };
-  }
-  return { lead: sentences[0], bullets: sentences.slice(1) };
+function gradeLabel(q) {
+  return q.kind === "short" ? "Check key points" : q.kind === "rows" ? "Check rows" : "Run & Grade";
 }
 
 function renderJudgeResult(q, data) {
   const badge = el("score-badge");
   badge.textContent = `${data.score} / ${data.total} checks ${data.passed ? "PASSED" : "FAILED"}`;
+  if (q.kind === "short") badge.textContent = data.score + " / " + data.total + " key points matched";
   badge.className = "score-badge " + (data.passed ? "pass" : "fail");
 
   const out = el("checks-out");
   out.innerHTML = "";
+  if (q.kind === "short") {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "Keyword feedback only. Compare your explanation with the sample answer.";
+    out.appendChild(note);
+  }
   for (const c of data.checks || []) {
     const row = document.createElement("div");
     row.className = "check-row " + (c.passed ? "pass" : "fail");
@@ -361,7 +358,7 @@ function renderJudgeResult(q, data) {
     sqlOut.hidden = true;
   }
 
-  if (q.category === "html") {
+  if (q.kind === "html") {
     el("html-preview").srcdoc = state.drafts[q.id] ?? el("editor").value;
     el("html-preview").hidden = false;
   } else {
@@ -390,20 +387,20 @@ function selectQuestion(id) {
 
   el("q-title").textContent = q.title;
 
-  const marks = MARKS_BY_DIFFICULTY[q.difficulty] ?? 6;
-  const qNum = state.questions.findIndex((item) => item.id === id) + 1;
+  const marks = q.marks;
+  const qNum = q.code;
   el("q-marks").textContent = `[${marks} Marks]`;
   el("q-marks-foot").textContent = `[Total: ${marks} marks]`;
-  el("q-section-line").textContent = SECTION_META[q.category] || "SECTION A";
+  el("q-section-line").textContent = SECTION_META[q.section === "C" ? "sql-create" : q.category];
   el("q-number").textContent = `${qNum}.`;
 
-  const parsed = splitPromptForExamPaper(q.prompt || "");
-  el("q-prompt").textContent = parsed.lead;
+  const [lead, ...bullets] = q.prompt.split("\n");
+  el("q-prompt").textContent = lead;
   const bulletsEl = el("q-bullets");
   bulletsEl.innerHTML = "";
-  if (parsed.bullets.length) {
+  if (bullets.length) {
     bulletsEl.hidden = false;
-    for (const b of parsed.bullets) {
+    for (const b of bullets) {
       const li = document.createElement("li");
       li.textContent = b;
       bulletsEl.appendChild(li);
@@ -412,6 +409,10 @@ function selectQuestion(id) {
     bulletsEl.hidden = true;
   }
 
+  el("target").hidden = !q.figure;
+  el("target-title").textContent = q.tab || "Figure · browser view";
+  if (q.figure) el("target-page").srcdoc = "<!doctype html>" + q.figure;
+  el("target-page").style.height = q.figure?.includes("<ul>") ? "280px" : "200px";
   if (q.schema) {
     el("schema-section").hidden = false;
     el("q-schema").textContent = q.schema;
@@ -424,7 +425,7 @@ function selectQuestion(id) {
   sampleWrap.innerHTML = "";
   if (q.sampleTables && q.sampleTables.length) {
     sampleDetails.hidden = false;
-    sampleDetails.open = false;
+    sampleDetails.open = q.kind === "rows";
     for (const tbl of q.sampleTables) {
       const box = document.createElement("div");
       box.style.marginBottom = "10px";
@@ -442,6 +443,12 @@ function selectQuestion(id) {
   el("solution-details").open = false;
   el("q-solution").textContent = q.solution || "";
 
+  el("q-note").textContent = q.note || "";
+  el("q-note").hidden = !q.note;
+  el("answer-kind").textContent = ANSWER_TYPES[q.kind];
+  el("editor").placeholder = q.kind === "short" ? "Answer in English…" :
+    q.kind === "rows" ? "One row per line, with | between columns…" : "Write complete code here…";
+  if (!el("run-btn").disabled) el("run-btn").textContent = gradeLabel(q);
   el("editor-filename").textContent = q.filename;
   const initialDraft = state.drafts[q.id] ?? "";
   el("editor").value = initialDraft;
@@ -449,7 +456,7 @@ function selectQuestion(id) {
   el("save-status").textContent = initialDraft ? "Saved locally" : "";
   updateLineNumbers();
 
-  el("preview-btn").hidden = q.category !== "html";
+  el("preview-btn").hidden = q.kind !== "html";
 
   if (state.results[q.id]) {
     renderJudgeResult(q, state.results[q.id]);
@@ -471,6 +478,15 @@ function selectQuestion(id) {
       '<p class="muted">Click <strong>Run &amp; Grade</strong> (or press <kbd>Ctrl + Enter</kbd>) to execute and verify your code.</p>';
   }
 
+  if (q.kind === "short" && !state.results[q.id]) {
+    const hint = document.createElement("p");
+    hint.className = "muted";
+    hint.textContent = "Key terms are checked automatically. Compare your reasoning with the sample answer.";
+    el("checks-out").replaceChildren(hint);
+  } else if (q.kind === "rows" && !state.results[q.id]) {
+    el("checks-out").textContent = "Work out the output by hand from the printed relations. Include repeated rows.";
+  }
+  document.querySelector(".content").scrollTop = 0;
   renderList();
 }
 
@@ -530,7 +546,7 @@ async function openLeaderboard() {
     const data = await res.json();
     const totals = data.totals || { eazy: 0, medium: 0, hard: 0, ultra: 0, total: 0, points: 0 };
     el("leaderboard-summary").textContent =
-      `Scoring: Eazy=1 · Medium=2 · Hard=3 · Ultra=4 | Max: ${totals.points} pts (${totals.total} questions)`;
+      `Scoring: Easy=1 · Medium=2 · Hard=3 · Ultra=4 | Max: ${totals.points} pts (${totals.total} questions)`;
     tbody.innerHTML = "";
     const rows = data.leaderboard || [];
     if (!rows.length) {
@@ -566,6 +582,7 @@ async function runAndGrade() {
   persist();
 
   const btn = el("run-btn");
+  if (btn.disabled) return;
   btn.disabled = true;
   btn.textContent = "Grading…";
 
@@ -585,12 +602,12 @@ async function runAndGrade() {
     persist();
     updateProgress();
     renderList();
-    renderJudgeResult(q, data);
+    if (q.id === state.activeId) renderJudgeResult(q, data);
   } catch (err) {
     el("checks-out").innerHTML = `<div class="check-row fail"><span class="check-icon">×</span><div>${err.message}</div></div>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = "Run & Grade";
+    btn.textContent = gradeLabel(activeQuestion());
   }
 }
 
@@ -733,7 +750,7 @@ function initEvents() {
         const beforeCursor = editor.value.slice(lineStart, start);
         if (/^ +$/.test(beforeCursor)) {
           const q = activeQuestion();
-          const step = q && q.category === "html" ? 2 : 4;
+          const step = q && q.kind === "html" ? 2 : 4;
           if (beforeCursor.length >= step && beforeCursor.length % step === 0) {
             e.preventDefault();
             if (q) recordHistory(q.id, editor.value, start, end, true);
@@ -755,7 +772,7 @@ function initEvents() {
     if (e.key === "Tab") {
       e.preventDefault();
       const q = activeQuestion();
-      const indent = q && q.category === "html" ? "  " : "    ";
+      const indent = q && q.kind === "html" ? "  " : "    ";
       const start = editor.selectionStart;
       const end = editor.selectionEnd;
       if (q) recordHistory(q.id, editor.value, start, end, true);
@@ -793,6 +810,8 @@ function initEvents() {
   el("next-btn").addEventListener("click", () => stepQuestion(1));
   el("diff-filter").addEventListener("change", (e) => {
     state.difficulty = e.target.value;
+    const list = filteredQuestions();
+    if (list.length && !list.some(q => q.id === state.activeId)) selectQuestion(list[0].id);
     persist();
     renderList();
   });
@@ -835,12 +854,25 @@ async function init() {
   const res = await fetch("/api/questions");
   const data = await res.json();
   state.questions = data.questions || [];
-  state.htmlCoverage = data.htmlCoverage || [];
-
+  document.querySelector(".brand-sub").textContent = "HTML · Flask · SQL · " + state.questions.length + " questions";
   const covBody = el("coverage-tbody");
-  for (const row of state.htmlCoverage) {
+  for (const q of state.questions) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td><strong>${row.topic}</strong></td><td><code>${row.tags}</code></td><td>${row.questions}</td>`;
+    const jump = document.createElement("button");
+    jump.className = "btn-ghost btn-sm";
+    jump.textContent = q.code;
+    jump.addEventListener("click", () => {
+      el("coverage-modal").close();
+      state.category = q.category;
+      state.difficulty = "";
+      el("diff-filter").value = "";
+      renderCategories();
+      selectQuestion(q.id);
+      el("question-list").querySelector(".active")?.scrollIntoView({block: "nearest"});
+    });
+    tr.insertCell().append(jump);
+    tr.insertCell().textContent = q.topic;
+    tr.insertCell().textContent = q.source;
     covBody.appendChild(tr);
   }
 

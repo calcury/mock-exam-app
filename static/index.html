@@ -12,7 +12,7 @@
       <span class="brand-badge">COMP1048</span>
       <div>
         <div class="brand-title">Mock Exam Lab</div>
-        <div class="brand-sub">HTML (10) · Flask (10) · SQL (CREATE 7 · SELECT 20 · DML 8) · 55 Questions</div>
+        <div class="brand-sub">HTML · Flask · SQL</div>
       </div>
     </div>
 
@@ -26,8 +26,8 @@
       </div>
 
       <div class="progress-wrap">
-        <span id="progress-text">0 / 55 passed</span>
-        <progress id="progress-bar" value="0" max="55"></progress>
+        <span id="progress-text">Loading…</span>
+        <progress id="progress-bar" value="0" max="1"></progress>
       </div>
     </div>
   </header>
@@ -38,7 +38,7 @@
       <div class="filter-row">
         <select id="diff-filter" aria-label="Filter by difficulty">
           <option value="">All difficulties</option>
-          <option value="Foundation">Eazy</option>
+          <option value="Foundation">Easy</option>
           <option value="Exam-style">Medium</option>
           <option value="Hard">Hard</option>
           <option value="Boss">Ultra</option>
@@ -75,8 +75,12 @@
             <ul id="q-bullets" class="exam-bullets" hidden></ul>
           </div>
 
+          <figure id="target" hidden>
+            <figcaption id="target-title"></figcaption>
+            <iframe id="target-page" title="Page to reproduce" sandbox></iframe>
+          </figure>
           <section class="spec-block" id="schema-section" hidden>
-            <h2>Provided Schema / Form</h2>
+            <h2>Given information</h2>
             <pre id="q-schema" class="plain-pre"></pre>
           </section>
 
@@ -88,6 +92,7 @@
           <details id="solution-details" class="disclosure">
             <summary>Sample Solution</summary>
             <pre id="q-solution" class="plain-pre"></pre>
+            <p id="q-note" class="muted"></p>
           </details>
 
           <div class="exam-foot-rule">
@@ -101,7 +106,7 @@
             <div class="panel-bar">
               <div class="file-label">
                 <strong id="editor-filename">solution.txt</strong>
-                <span class="no-hl-pill">No syntax highlight</span>
+                <span id="answer-kind" class="no-hl-pill">Plain text</span>
               </div>
               <div class="panel-bar-right">
                 <span id="save-status" class="save-status"></span>
@@ -160,7 +165,7 @@
         <tr>
           <th>Section</th>
           <th>Mastery</th>
-          <th><span class="diff-pill diff-Foundation">Eazy</span></th>
+          <th><span class="diff-pill diff-Foundation">Easy</span></th>
           <th><span class="diff-pill diff-Exam-style">Medium</span></th>
           <th><span class="diff-pill diff-Hard">Hard</span></th>
           <th><span class="diff-pill diff-Boss">Ultra</span></th>
@@ -171,13 +176,13 @@
     </table>
 
     <details class="disclosure" style="margin-top: 14px;">
-      <summary>W09 Lecture 13 — HTML Syntax Checklist</summary>
+      <summary>Questions by topic and lecture</summary>
       <table class="data-table" style="margin-top: 8px;">
         <thead>
           <tr>
+            <th>Question</th>
             <th>Topic</th>
-            <th>Syntax Covered</th>
-            <th>Questions</th>
+            <th>Slides / exam pattern</th>
           </tr>
         </thead>
         <tbody id="coverage-tbody"></tbody>
@@ -223,7 +228,7 @@
         <tr>
           <th>#</th>
           <th>User</th>
-          <th><span class="diff-pill diff-Foundation">Eazy</span></th>
+          <th><span class="diff-pill diff-Foundation">Easy</span></th>
           <th><span class="diff-pill diff-Exam-style">Medium</span></th>
           <th><span class="diff-pill diff-Hard">Hard</span></th>
           <th><span class="diff-pill diff-Boss">Ultra</span></th>

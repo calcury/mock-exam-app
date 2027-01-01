@@ -9,8 +9,8 @@ import re
 import sqlite3
 from flask import Flask, jsonify, request, send_from_directory
 
-from graders import grade_flask, grade_html, grade_sql
-from questions import HTML_COVERAGE, QUESTIONS
+from graders import grade_answer
+from questions import QUESTIONS
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -75,6 +75,8 @@ def _load_user_state(conn, username):
     results = {}
     for r in rows:
         qid = r["question_id"]
+        if qid not in QUESTIONS_BY_ID:
+            continue
         if r["code"] is not None:
             drafts[qid] = r["code"]
         if r["status"] in ("pass", "fail"):
@@ -111,6 +113,8 @@ def _extract_sample_tables(seed_sql):
 
 
 def _serialize_question(q):
+    given = [q.get("schema", "")]
+    given.extend(f"templates/{name}\n{body}" for name, body in q.get("templates", {}).items())
     return {
         "id": q["id"],
         "code": q["code"],
@@ -120,7 +124,14 @@ def _serialize_question(q):
         "title": q["title"],
         "source": q["source"],
         "prompt": q["prompt"],
-        "schema": q.get("schema", ""),
+        "schema": "\n\n".join(filter(None, given)),
+        "kind": q["kind"],
+        "marks": q["marks"],
+        "topic": q["topic"],
+        "section": q.get("section"),
+        "figure": q.get("figure", ""),
+        "tab": q.get("tab", ""),
+        "note": q.get("note", ""),
         "sampleTables": _extract_sample_tables(q.get("seedSql")),
         "solution": q.get("solution", ""),
     }
@@ -140,7 +151,6 @@ def health():
 def get_questions():
     return jsonify({
         "questions": [_serialize_question(q) for q in QUESTIONS],
-        "htmlCoverage": HTML_COVERAGE,
     })
 
 
@@ -208,12 +218,7 @@ def grade():
     if not q:
         return jsonify({"error": f"Unknown question id: {qid}"}), 404
 
-    if q["category"] == "html":
-        result = grade_html(qid, code)
-    elif q["category"] == "flask":
-        result = grade_flask(qid, code)
-    else:
-        result = grade_sql(q, code)
+    result = grade_answer(q, code)
 
     if username:
         new_status = "pass" if result["passed"] else "fail"

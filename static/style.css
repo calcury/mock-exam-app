@@ -985,3 +985,23 @@ kbd {
   .sidebar { border-right: 0; border-bottom: 1px solid var(--border); max-height: 280px; }
   .split { grid-template-columns: 1fr; }
 }
+
+[hidden] { display: none !important; }
+.cat-tab { gap: 6px; padding-inline: 6px; font-size: 11.5px; }
+.cat-tab-label { white-space: nowrap; }
+.cat-tab > span:last-child { font-variant-numeric: tabular-nums; }
+#target { margin: 0; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+#target-title { text-align: center; background: var(--surface-alt); border-bottom: 1px solid var(--border); font: 12px/2 var(--sans); }
+#target-page { display: block; width: 100%; border: none; }
+.exam-paper, .spec-block, .disclosure, .workspace { min-width: 0; }
+.exam-body { overflow-wrap: anywhere; }
+#q-solution, #q-schema { white-space: pre-wrap; overflow-wrap: anywhere; }
+#q-note { margin-bottom: 0; }
+#coverage-tbody td { white-space: normal; }
+#sample-details { overflow-x: auto; }
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .topbar-controls { gap: 6px; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .q-header, .panel-bar { flex-wrap: wrap; }
+}
