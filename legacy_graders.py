@@ -635,6 +635,28 @@ try:
     elif qid == "f10":
         seed_inventory_db()
 
+    _conn_stats = {"opened": 0, "closed": 0}
+    _orig_connect = sqlite3.connect
+
+    class _TrackedConnection(sqlite3.Connection):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._tracked_closed = False
+            _conn_stats["opened"] += 1
+
+        def close(self):
+            if not self._tracked_closed:
+                self._tracked_closed = True
+                _conn_stats["closed"] += 1
+            return super().close()
+
+    def _tracked_connect(*args, **kwargs):
+        kwargs.setdefault("factory", _TrackedConnection)
+        return _orig_connect(*args, **kwargs)
+
+    if qid in ("f4", "f5", "f9", "f10"):
+        sqlite3.connect = _tracked_connect
+
     app = load_app()
     client = app.test_client()
 
@@ -793,6 +815,15 @@ try:
         checks.append(check("POST /delete/2 deletes Mouse", rd.status_code == 200 and "Mouse" not in rd.get_data(as_text=True)))
         rd404 = client.post("/delete/999")
         checks.append(check("POST /delete/999 returns 404", rd404.status_code == 404))
+
+    if qid in ("f4", "f5", "f9", "f10"):
+        opened = _conn_stats["opened"]
+        closed = _conn_stats["closed"]
+        checks.append(check(
+            "Every sqlite3 connection is properly closed with conn.close()",
+            opened > 0 and closed == opened,
+            f"Opened {opened} connection(s), closed {closed}. Always call conn.close() (ideally in a finally: block)."
+        ))
 
 except Exception as e:
     checks.append(check("Runtime / import check", False, f"{type(e).__name__}: {e}"))
