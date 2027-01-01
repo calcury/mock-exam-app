@@ -17,6 +17,7 @@ from legacy_graders import (
 )
 from legacy_questions import HTML_COVERAGE as LEGACY_HTML_COVERAGE
 from legacy_questions import QUESTIONS as LEGACY_RAW_QUESTIONS
+from legacy_prompts import LEGACY_PROMPTS
 from questions import QUESTIONS as NEW_QUESTIONS
 
 _MARKS_BY_DIFF = {
@@ -35,6 +36,8 @@ def _prepare_legacy_questions():
         q = dict(raw)
         if not q["code"].startswith("L-"):
             q["code"] = f"L-{q['code']}"
+        if q["id"] in LEGACY_PROMPTS:
+            q["prompt"] = LEGACY_PROMPTS[q["id"]]
         q.setdefault("topic", q.get("source", "Legacy Practice"))
         q.setdefault("marks", _MARKS_BY_DIFF.get(q.get("difficulty"), 6))
         q.setdefault("kind", "html" if q["category"] == "html" else ("flask" if q["category"] == "flask" else "sql"))
