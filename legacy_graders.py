@@ -517,6 +517,22 @@ os.chdir(workdir)
 def check(name, passed, detail=""):
     return {"name": name, "passed": bool(passed), "detail": str(detail)}
 
+def _snip(text, limit=220):
+    clean = " ".join((text or "").split())
+    if not clean:
+        return "(empty body)"
+    return clean if len(clean) <= limit else clean[:limit] + "…"
+
+def _resp_detail(resp, missing=None):
+    parts = [f"Status {resp.status_code}"]
+    loc = resp.headers.get("Location")
+    if loc:
+        parts.append(f"Location={loc!r}")
+    if missing:
+        parts.append(f"Missing: {', '.join(missing)}")
+    parts.append(f"Body: {_snip(resp.get_data(as_text=True))}")
+    return " | ".join(parts)
+
 def load_app():
     spec = importlib.util.spec_from_file_location("student_app", os.path.join(workdir, "app.py"))
     mod = importlib.util.module_from_spec(spec)
@@ -735,98 +751,165 @@ try:
     elif qid == "f5":
         r_idx = client.get("/")
         html = r_idx.get_data(as_text=True)
-        checks.append(check("GET / renders modules.html (200) with COMP1036 and COMP1048", r_idx.status_code == 200 and "COMP1036" in html and "COMP1048" in html, f"Status {r_idx.status_code}"))
+        missing_idx = [s for s in ("COMP1036", "COMP1048") if s not in html]
+        ok_idx = r_idx.status_code == 200 and not missing_idx
+        checks.append(check(
+            "GET / renders modules.html (200) with COMP1036 and COMP1048",
+            ok_idx,
+            f"Status {r_idx.status_code}" if ok_idx else _resp_detail(r_idx, missing_idx)
+        ))
 
         r_add = client.post("/add", data={"mcode": "COMP2001", "title": "Algorithms", "credits": "20"}, follow_redirects=False)
-        checks.append(check("POST /add redirects to '/'", r_add.status_code in (301, 302) and r_add.headers.get("Location", "").endswith("/"), f"Status {r_add.status_code}"))
+        ok_add = r_add.status_code in (301, 302) and r_add.headers.get("Location", "").endswith("/")
+        checks.append(check(
+            "POST /add redirects to '/'",
+            ok_add,
+            f"Status {r_add.status_code} → {r_add.headers.get('Location', '')!r}" if ok_add else _resp_detail(r_add)
+        ))
 
         r_after = client.get("/")
         h_after = r_after.get_data(as_text=True)
-        checks.append(check("New module COMP2001 appears on '/' after POST /add", "COMP2001" in h_after and "Algorithms" in h_after))
-        checks.append(check("Flashed message rendered on '/' after redirect", 'id="flashes"' in h_after))
+        missing_after = [s for s in ("COMP2001", "Algorithms") if s not in h_after]
+        ok_after = not missing_after
+        checks.append(check(
+            "New module COMP2001 appears on '/' after POST /add",
+            ok_after,
+            "" if ok_after else _resp_detail(r_after, missing_after)
+        ))
+        ok_flash = 'id="flashes"' in h_after
+        checks.append(check(
+            "Flashed message rendered on '/' after redirect",
+            ok_flash,
+            "" if ok_flash else _resp_detail(r_after, ['<ul id="flashes"> (did you call flash() and set app.secret_key?)'])
+        ))
 
         r_dup = client.post("/add", data={"mcode": "COMP1048", "title": "Duplicate", "credits": "10"}, follow_redirects=True)
-        checks.append(check("Duplicate mCode handled gracefully (no 500 error) with flash", r_dup.status_code == 200 and 'id="flashes"' in r_dup.get_data(as_text=True), f"Status {r_dup.status_code}"))
+        ok_dup = r_dup.status_code == 200 and 'id="flashes"' in r_dup.get_data(as_text=True)
+        checks.append(check(
+            "Duplicate mCode handled gracefully (no 500 error) with flash",
+            ok_dup,
+            f"Status {r_dup.status_code}" if ok_dup else _resp_detail(r_dup, ['<ul id="flashes"> (catch sqlite3.IntegrityError and flash)'])
+        ))
 
         r_bad = client.post("/add", data={"mcode": "COMP9999", "title": "Bad", "credits": "-5"}, follow_redirects=True)
-        checks.append(check("Invalid negative credits rejected & not inserted", r_bad.status_code == 200 and "COMP9999" not in r_bad.get_data(as_text=True)))
+        ok_bad = r_bad.status_code == 200 and "COMP9999" not in r_bad.get_data(as_text=True)
+        checks.append(check(
+            "Invalid negative credits rejected & not inserted",
+            ok_bad,
+            "" if ok_bad else _resp_detail(r_bad, ["Should reject credits <= 0 without inserting COMP9999"])
+        ))
 
         r_det = client.get("/module/COMP1048")
-        checks.append(check("GET /module/COMP1048 renders detail.html", r_det.status_code == 200 and "Databases" in r_det.get_data(as_text=True), f"Status {r_det.status_code}"))
+        h_det = r_det.get_data(as_text=True)
+        missing_det = [s for s in ("Databases",) if s not in h_det]
+        ok_det = r_det.status_code == 200 and not missing_det
+        checks.append(check(
+            "GET /module/COMP1048 renders detail.html",
+            ok_det,
+            f"Status {r_det.status_code}" if ok_det else _resp_detail(r_det, missing_det)
+        ))
 
         r_404 = client.get("/module/NO_SUCH")
-        checks.append(check("GET /module/NO_SUCH returns 404", r_404.status_code == 404, f"Status {r_404.status_code}"))
+        ok_404 = r_404.status_code == 404
+        checks.append(check(
+            "GET /module/NO_SUCH returns 404",
+            ok_404,
+            f"Status {r_404.status_code}" if ok_404 else _resp_detail(r_404)
+        ))
 
     elif qid == "f6":
         rg = client.get("/login")
         gt = rg.get_data(as_text=True).lower()
-        checks.append(check("GET /login returns 200 with HTML form", rg.status_code == 200 and "<form" in gt and "username" in gt and "password" in gt))
+        ok_g = rg.status_code == 200 and "<form" in gt and "username" in gt and "password" in gt
+        checks.append(check("GET /login returns 200 with HTML form", ok_g, "" if ok_g else _resp_detail(rg, ["<form", "username", "password"])))
         rok = client.post("/login", data={"username": "admin", "password": "dbi2027"})
-        checks.append(check("Valid POST /login returns 200 'Welcome admin!'", rok.status_code == 200 and rok.get_data(as_text=True).strip() == "Welcome admin!"))
+        ok_ok = rok.status_code == 200 and rok.get_data(as_text=True).strip() == "Welcome admin!"
+        checks.append(check("Valid POST /login returns 200 'Welcome admin!'", ok_ok, "" if ok_ok else _resp_detail(rok)))
         rbad = client.post("/login", data={"username": "admin", "password": "wrong"})
-        checks.append(check("Invalid POST /login returns 401 'Invalid credentials'", rbad.status_code == 401 and rbad.get_data(as_text=True).strip() == "Invalid credentials"))
+        ok_bad = rbad.status_code == 401 and rbad.get_data(as_text=True).strip() == "Invalid credentials"
+        checks.append(check("Invalid POST /login returns 401 'Invalid credentials'", ok_bad, "" if ok_bad else _resp_detail(rbad)))
 
     elif qid == "f7":
         r1 = client.post("/topics", data={"topic": ["SQL", "HTML", "Flask"]})
-        checks.append(check("POST /topics sorts and joins values", r1.status_code == 200 and r1.get_data(as_text=True).strip() == "Flask, HTML, SQL", f"Got: {r1.get_data(as_text=True)!r}"))
+        checks.append(check("POST /topics sorts and joins values", r1.status_code == 200 and r1.get_data(as_text=True).strip() == "Flask, HTML, SQL", _resp_detail(r1)))
         r2 = client.post("/topics", data={})
-        checks.append(check("POST /topics with no values returns 'No topics selected.'", r2.get_data(as_text=True).strip() == "No topics selected."))
+        ok_r2 = r2.get_data(as_text=True).strip() == "No topics selected."
+        checks.append(check("POST /topics with no values returns 'No topics selected.'", ok_r2, "" if ok_r2 else _resp_detail(r2)))
         rb1 = client.get("/bmi/70.0/1.75")
-        checks.append(check("GET /bmi/70.0/1.75 returns '22.86'", rb1.status_code == 200 and rb1.get_data(as_text=True).strip() == "22.86", f"Got: {rb1.get_data(as_text=True)!r}"))
+        checks.append(check("GET /bmi/70.0/1.75 returns '22.86'", rb1.status_code == 200 and rb1.get_data(as_text=True).strip() == "22.86", _resp_detail(rb1)))
         rb2 = client.get("/bmi/70.0/0.0")
-        checks.append(check("GET /bmi/70.0/0.0 returns 400", rb2.status_code == 400))
+        checks.append(check("GET /bmi/70.0/0.0 returns 400", rb2.status_code == 400, f"Status {rb2.status_code}"))
 
     elif qid == "f8":
         rr = client.get("/roster")
         rh = rr.get_data(as_text=True)
-        checks.append(check("GET /roster renders inherited template with courses & students", rr.status_code == 200 and "COMP1048" in rh and "COMP1038" in rh and "Alice: 20" in rh and "Bob: 19" in rh))
+        miss_r = [s for s in ("COMP1048", "COMP1038", "Alice: 20", "Bob: 19") if s not in rh]
+        ok_r = rr.status_code == 200 and not miss_r
+        checks.append(check("GET /roster renders inherited template with courses & students", ok_r, "" if ok_r else _resp_detail(rr, miss_r)))
         rj = client.get("/student/John")
-        checks.append(check("GET /student/John renders 'Hello John!'", rj.status_code == 200 and "Hello John!" in rj.get_data(as_text=True)))
+        ok_j = rj.status_code == 200 and "Hello John!" in rj.get_data(as_text=True)
+        checks.append(check("GET /student/John renders 'Hello John!'", ok_j, "" if ok_j else _resp_detail(rj, ["Hello John!"])))
         rn = client.get("/student/Bob")
-        checks.append(check("GET /student/Bob renders 'Hello Bob!'", rn.status_code == 200 and "Hello Bob!" in rn.get_data(as_text=True)))
+        ok_n = rn.status_code == 200 and "Hello Bob!" in rn.get_data(as_text=True)
+        checks.append(check("GET /student/Bob renders 'Hello Bob!'", ok_n, "" if ok_n else _resp_detail(rn, ["Hello Bob!"])))
 
     elif qid == "f9":
         r_all = client.get("/students")
         data_all = r_all.get_json()
-        checks.append(check("GET /students returns all 4 rows as JSON", r_all.status_code == 200 and isinstance(data_all, list) and len(data_all) == 4))
+        ok_all = r_all.status_code == 200 and isinstance(data_all, list) and len(data_all) == 4
+        checks.append(check("GET /students returns all 4 rows as JSON", ok_all, "" if ok_all else _resp_detail(r_all)))
         r_q = client.get("/students?q=al")
         data_q = r_q.get_json()
-        checks.append(check("GET /students?q=al matches Alice & Alvin (case-insensitive)", r_q.status_code == 200 and len(data_q) == 2 and [d["firstName"] for d in data_q] == ["Alice", "Alvin"], f"Got: {data_q}"))
+        ok_q = r_q.status_code == 200 and isinstance(data_q, list) and len(data_q) == 2 and [d["firstName"] for d in data_q] == ["Alice", "Alvin"]
+        checks.append(check("GET /students?q=al matches Alice & Alvin (case-insensitive)", ok_q, f"Got: {data_q}" if not ok_q else ""))
         r_yr = client.get("/students?min_year=2")
-        checks.append(check("GET /students?min_year=2 returns 3 rows", r_yr.status_code == 200 and len(r_yr.get_json()) == 3))
+        data_yr = r_yr.get_json()
+        ok_yr = r_yr.status_code == 200 and isinstance(data_yr, list) and len(data_yr) == 3
+        checks.append(check("GET /students?min_year=2 returns 3 rows", ok_yr, "" if ok_yr else _resp_detail(r_yr)))
         r_bad = client.get("/students?min_year=abc")
-        checks.append(check("Invalid min_year returns 400", r_bad.status_code == 400))
+        checks.append(check("Invalid min_year returns 400", r_bad.status_code == 400, f"Status {r_bad.status_code}"))
         r_sqli = client.get("/students?q=' OR '1'='1")
-        checks.append(check("SQL injection payload returns empty list safely", r_sqli.status_code == 200 and r_sqli.get_json() == []))
+        ok_sqli = r_sqli.status_code == 200 and r_sqli.get_json() == []
+        checks.append(check("SQL injection payload returns empty list safely", ok_sqli, "" if ok_sqli else _resp_detail(r_sqli)))
 
     elif qid == "f10":
         r0 = client.get("/")
-        checks.append(check("GET / renders initial items Keyboard & Mouse", r0.status_code == 200 and "Keyboard" in r0.get_data(as_text=True) and "Mouse" in r0.get_data(as_text=True)))
+        h0 = r0.get_data(as_text=True)
+        miss0 = [s for s in ("Keyboard", "Mouse") if s not in h0]
+        checks.append(check("GET / renders initial items Keyboard & Mouse", r0.status_code == 200 and not miss0, "" if (r0.status_code == 200 and not miss0) else _resp_detail(r0, miss0)))
         ra = client.post("/add", data={"name": "Monitor", "qty": "5", "price": "199.99"}, follow_redirects=True)
         ah = ra.get_data(as_text=True)
-        checks.append(check("POST /add inserts Monitor and flashes", ra.status_code == 200 and "Monitor" in ah and 'id="flashes"' in ah))
+        missa = [s for s in ("Monitor", 'id="flashes"') if s not in ah]
+        checks.append(check("POST /add inserts Monitor and flashes", ra.status_code == 200 and not missa, "" if (ra.status_code == 200 and not missa) else _resp_detail(ra, missa)))
         rbad = client.post("/add", data={"name": "Bad", "qty": "-1", "price": "10"}, follow_redirects=True)
-        checks.append(check("POST /add rejects negative qty", "Bad" not in rbad.get_data(as_text=True)))
+        ok_bad = "Bad" not in rbad.get_data(as_text=True)
+        checks.append(check("POST /add rejects negative qty", ok_bad, "" if ok_bad else _resp_detail(rbad, ["Should reject qty < 0"])))
         ru = client.post("/update/1", data={"qty": "99", "price": "55.0"}, follow_redirects=True)
-        checks.append(check("POST /update/1 updates Keyboard qty to 99", ru.status_code == 200 and "1|Keyboard|99|55.0" in ru.get_data(as_text=True)))
+        ok_u = ru.status_code == 200 and "1|Keyboard|99|55.0" in ru.get_data(as_text=True)
+        checks.append(check("POST /update/1 updates Keyboard qty to 99", ok_u, "" if ok_u else _resp_detail(ru, ["1|Keyboard|99|55.0"])))
         ru404 = client.post("/update/999", data={"qty": "1", "price": "1.0"})
-        checks.append(check("POST /update/999 returns 404", ru404.status_code == 404))
+        checks.append(check("POST /update/999 returns 404", ru404.status_code == 404, f"Status {ru404.status_code}"))
         rd = client.post("/delete/2", follow_redirects=True)
-        checks.append(check("POST /delete/2 deletes Mouse", rd.status_code == 200 and "Mouse" not in rd.get_data(as_text=True)))
+        ok_d = rd.status_code == 200 and "Mouse" not in rd.get_data(as_text=True)
+        checks.append(check("POST /delete/2 deletes Mouse", ok_d, "" if ok_d else _resp_detail(rd, ["Mouse should be deleted"])))
         rd404 = client.post("/delete/999")
-        checks.append(check("POST /delete/999 returns 404", rd404.status_code == 404))
+        checks.append(check("POST /delete/999 returns 404", rd404.status_code == 404, f"Status {rd404.status_code}"))
 
     if qid in ("f4", "f5", "f9", "f10"):
         opened = _conn_stats["opened"]
         closed = _conn_stats["closed"]
+        ok_close = opened > 0 and closed == opened
         checks.append(check(
             "Every sqlite3 connection is properly closed with conn.close()",
-            opened > 0 and closed == opened,
+            ok_close,
+            f"Opened {opened} connection(s), closed {closed}." if ok_close else
             f"Opened {opened} connection(s), closed {closed}. Always call conn.close() (ideally in a finally: block)."
         ))
 
 except Exception as e:
-    checks.append(check("Runtime / import check", False, f"{type(e).__name__}: {e}"))
+    tb_lines = [ln.strip() for ln in traceback.format_exc().strip().splitlines() if ln.strip()]
+    short_tb = " | ".join(tb_lines[-3:])
+    checks.append(check("Runtime / execution check", False, short_tb))
 
 print(json.dumps(checks))
 """
