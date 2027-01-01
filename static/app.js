@@ -106,6 +106,204 @@ function redoEditor() {
 
 const el = (id) => document.getElementById(id);
 
+const seenAchievementToasts = new Set();
+const achievementToastQueue = [];
+let activeAchievementToast = null;
+let achievementToastTimer = null;
+let achievementToastElapsed = 0;
+let achievementToastStarted = 0;
+let achievementToastPaused = false;
+let achievementCollectionRequest = 0;
+
+function formatAchievementDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString();
+}
+
+function achievementCard(item, unlocked = false, hidden = false) {
+  const card = document.createElement("article");
+  card.className = `achievement-card${unlocked ? "" : " locked"}${hidden ? " hidden-achievement" : ""}`;
+  const icon = document.createElement("span");
+  icon.className = "achievement-card-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = hidden && !unlocked ? "?" : item.icon;
+  const copy = document.createElement("div");
+  copy.className = "achievement-card-copy";
+  if (hidden && !unlocked) {
+    card.setAttribute("aria-label", "Locked hidden achievement");
+  } else {
+    const title = document.createElement("strong");
+    title.textContent = `${item.name_zh} · ${item.name}`;
+    const description = document.createElement("span");
+    description.textContent = item.description;
+    const meta = document.createElement("small");
+    meta.className = `achievement-rarity rarity-${item.rarity}`;
+    meta.textContent = item.rarity + (unlocked ? ` · ${formatAchievementDate(item.unlocked_at)}` : "");
+    copy.append(title, description, meta);
+  }
+  card.append(icon);
+  if (!hidden || unlocked) card.append(copy);
+  return card;
+}
+
+async function loadAchievementCollection() {
+  const requestId = ++achievementCollectionRequest;
+  const username = state.username;
+  const courseId = state.courseId;
+  const status = el("achievements-status");
+  const content = el("achievements-content");
+  content.hidden = true;
+  status.hidden = false;
+  status.textContent = username ? "Loading achievements…" : "Sign in to view achievements.";
+  if (!username) return;
+  try {
+    const course = encodeURIComponent(courseId);
+    const [definitionsResponse, unlockedResponse] = await Promise.all([
+      fetch(`/api/achievements/definitions?course=${course}`),
+      fetch(`/api/achievements?course=${course}`),
+    ]);
+    if (!definitionsResponse.ok || !unlockedResponse.ok) {
+      throw new Error(unlockedResponse.status === 401 ? "Sign in again to view achievements." : "Could not load achievements.");
+    }
+    const [definitionsData, unlockedData] = await Promise.all([
+      definitionsResponse.json(), unlockedResponse.json(),
+    ]);
+    if (requestId !== achievementCollectionRequest || username !== state.username ||
+        courseId !== state.courseId || unlockedData.username !== username) return;
+    const unlocked = unlockedData.unlocked || [];
+    const earned = new Map(unlocked.map(item => [`${item.code}:${item.scope_key}`, item]));
+    const global = el("achievements-global");
+    const scoped = el("achievements-course");
+    const hidden = el("achievements-hidden");
+    global.replaceChildren();
+    scoped.replaceChildren();
+    hidden.replaceChildren();
+    for (const item of definitionsData.definitions || []) {
+      if (item.hidden) {
+        hidden.append(achievementCard(item, false, true));
+        continue;
+      }
+      const award = earned.get(`${item.code}:${item.scope === "global" ? "global" : courseId}`);
+      const card = achievementCard(award || item, Boolean(award));
+      (item.scope === "global" ? global : scoped).append(card);
+    }
+    for (const item of unlocked.filter(award => award.rarity === "secret")) {
+      // Replace one generic locked slot; locked hidden metadata never enters client state.
+      const placeholder = hidden.querySelector(".hidden-achievement.locked");
+      if (placeholder) placeholder.replaceWith(achievementCard(item, true, true));
+    }
+    el("achievements-course-title").textContent = `${state.courseMeta?.code || courseId} achievements`;
+    content.hidden = false;
+    status.hidden = true;
+  } catch (error) {
+    if (requestId === achievementCollectionRequest && username === state.username && courseId === state.courseId) {
+      status.textContent = error.message || "Could not load achievements.";
+    }
+  }
+}
+
+function finishAchievementToast() {
+  if (!activeAchievementToast) return;
+  clearInterval(achievementToastTimer);
+  achievementToastTimer = null;
+  achievementToastPaused = false;
+  achievementToastQueue.shift();
+  activeAchievementToast = null;
+  const toast = el("achievement-toast");
+  toast.hidden = true;
+  toast.style.animation = "";
+  toast.classList.remove("showing", "leaving");
+  showNextAchievementToast();
+}
+
+function pauseAchievementToast() {
+  if (!activeAchievementToast || achievementToastPaused) return;
+  achievementToastElapsed += performance.now() - achievementToastStarted;
+  clearInterval(achievementToastTimer);
+  achievementToastTimer = null;
+  achievementToastPaused = true;
+  const toast = el("achievement-toast");
+  toast.style.animation = "none";
+  toast.classList.remove("leaving");
+}
+
+function resumeAchievementToast() {
+  if (!activeAchievementToast || !achievementToastPaused) return;
+  if (el("achievement-toast").matches(":hover, :focus-within")) return;
+  achievementToastPaused = false;
+  const toast = el("achievement-toast");
+  toast.style.animation = "";
+  if (achievementToastElapsed >= 4500) toast.classList.add("leaving");
+  achievementToastStarted = performance.now();
+  achievementToastTimer = setInterval(tickAchievementToast, 40);
+}
+
+function resetAchievementToasts() {
+  clearInterval(achievementToastTimer);
+  achievementToastTimer = null;
+  achievementToastQueue.length = 0;
+  activeAchievementToast = null;
+  achievementToastPaused = false;
+  const toast = el("achievement-toast");
+  toast.hidden = true;
+  toast.style.animation = "";
+  toast.style.bottom = "";
+  toast.classList.remove("showing", "leaving");
+}
+
+function positionAchievementToast() {
+  const toast = el("achievement-toast");
+  toast.style.bottom = "";
+  if (!activeAchievementToast || !window.matchMedia("(max-width: 760px)").matches) return;
+  const run = el("run-btn").getBoundingClientRect();
+  const baseline = Number.parseFloat(getComputedStyle(toast).bottom);
+  const toastTop = window.innerHeight - baseline - toast.offsetHeight;
+  if (run.top < window.innerHeight - baseline && run.bottom > toastTop && run.bottom > 0) {
+    toast.style.bottom = `${window.innerHeight - run.top + 12}px`;
+  }
+}
+
+function tickAchievementToast() {
+  if (!activeAchievementToast || achievementToastPaused) return;
+  const elapsed = achievementToastElapsed + performance.now() - achievementToastStarted;
+  el("achievement-toast-progress").style.transform = `scaleX(${Math.max(0, 1 - elapsed / 5000)})`;
+  if (elapsed >= 4500) el("achievement-toast").classList.add("leaving");
+  if (elapsed >= 5000) finishAchievementToast();
+}
+
+function showNextAchievementToast() {
+  if (activeAchievementToast || !achievementToastQueue.length) return;
+  activeAchievementToast = achievementToastQueue[0];
+  const toast = el("achievement-toast");
+  toast.style.animation = "";
+  toast.classList.remove("showing", "leaving");
+  el("achievement-toast-icon").textContent = activeAchievementToast.icon;
+  el("achievement-toast-name").textContent = `${activeAchievementToast.name_zh} · ${activeAchievementToast.name}`;
+  el("achievement-toast-description").textContent = activeAchievementToast.description;
+  el("achievement-toast-progress").style.transform = "scaleX(1)";
+  toast.style.setProperty("--toast-accent", `var(--rarity-${activeAchievementToast.rarity}, var(--accent))`);
+  achievementToastElapsed = 0;
+  achievementToastPaused = false;
+  toast.hidden = false;
+  positionAchievementToast();
+  void toast.offsetWidth;
+  toast.classList.add("showing");
+  achievementToastStarted = performance.now();
+  achievementToastTimer = setInterval(tickAchievementToast, 40);
+  if (toast.matches(":hover, :focus-within")) pauseAchievementToast();
+}
+
+function enqueueAchievementToasts(items, username) {
+  if (username !== state.username) return;
+  for (const item of items) {
+    const key = `${username}:${item.code}:${item.scope_key}:${item.unlocked_at}`;
+    if (seenAchievementToasts.has(key)) continue;
+    seenAchievementToasts.add(key);
+    achievementToastQueue.push(item);
+  }
+  showNextAchievementToast();
+}
+
 function loadPersisted(courseId = state.courseId) {
   try {
     const raw = localStorage.getItem(courseStorageKey(courseId));
@@ -566,6 +764,7 @@ async function performLogin(username) {
     return false;
   }
 
+  if (state.username && state.username !== data.username) resetAchievementToasts();
   state.username = data.username;
   el("user-display").textContent = data.username;
   const prog = data.progress || {};
@@ -582,6 +781,7 @@ async function performLogin(username) {
   } else if (state.questions.length) {
     selectQuestion(state.questions[0].id);
   }
+  if (el("achievements-modal").open) loadAchievementCollection();
   return true;
 }
 
@@ -657,6 +857,8 @@ async function runAndGrade() {
   const q = activeQuestion();
   if (!q) return;
   const code = el("editor").value;
+  const gradedUsername = state.username;
+  const gradedCourse = state.courseId;
   state.drafts[q.id] = code;
   persist();
 
@@ -670,10 +872,10 @@ async function runAndGrade() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        course: state.courseId,
+        course: gradedCourse,
         id: q.id,
         code,
-        username: state.username,
+        username: gradedUsername,
       }),
     });
     const data = await res.json();
@@ -687,6 +889,10 @@ async function runAndGrade() {
     updateProgress();
     renderList();
     if (q.id === state.activeId) renderJudgeResult(q, data);
+    if (gradedUsername === state.username && gradedCourse === state.courseId) {
+      enqueueAchievementToasts(data.newly_unlocked || [], gradedUsername);
+      if (el("achievements-modal").open) loadAchievementCollection();
+    }
   } catch (err) {
     el("checks-out").innerHTML = `<div class="check-row fail"><span class="check-icon">×</span><div>${err.message}</div></div>`;
   } finally {
@@ -923,6 +1129,27 @@ function initEvents() {
   el("leaderboard-btn").addEventListener("click", openLeaderboard);
   el("leaderboard-refresh").addEventListener("click", openLeaderboard);
   el("leaderboard-close").addEventListener("click", () => lbModal.close());
+
+  const achievementsModal = el("achievements-modal");
+  el("achievements-btn").addEventListener("click", () => {
+    if (!achievementsModal.open) achievementsModal.showModal();
+    loadAchievementCollection();
+  });
+  el("achievements-close").addEventListener("click", () => achievementsModal.close());
+  const achievementToast = el("achievement-toast");
+  el("achievement-toast-close").addEventListener("click", (event) => {
+    event.currentTarget.blur();
+    finishAchievementToast();
+  });
+  achievementToast.addEventListener("mouseenter", pauseAchievementToast);
+  achievementToast.addEventListener("mouseleave", resumeAchievementToast);
+  achievementToast.addEventListener("focusin", pauseAchievementToast);
+  achievementToast.addEventListener("focusout", (event) => {
+    if (!achievementToast.contains(event.relatedTarget)) resumeAchievementToast();
+  });
+  window.addEventListener("resize", positionAchievementToast);
+  window.addEventListener("scroll", positionAchievementToast, { passive: true });
+  document.querySelector(".content").addEventListener("scroll", positionAchievementToast, { passive: true });
 
   const loginModal = el("login-modal");
   loginModal.addEventListener("cancel", (e) => {
