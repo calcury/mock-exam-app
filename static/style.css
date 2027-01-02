@@ -825,6 +825,7 @@ progress {
 
 .plain-editor {
   flex: 1;
+  min-width: 0;
   border: 0;
   outline: none;
   resize: vertical;
@@ -837,11 +838,19 @@ progress {
   background: #ffffff;
   tab-size: 4;
   min-height: 330px;
+  max-height: 520px;
   overflow: auto;
 }
 
 .plain-editor:focus {
   box-shadow: inset 0 0 0 2px rgba(29, 78, 216, 0.15);
+}
+
+.editor-keyboard-help {
+  margin: 0;
+  padding: 5px 12px 7px;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .editor-actions {

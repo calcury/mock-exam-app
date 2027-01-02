@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>COMP1048 Mock Exam — HTML · Flask · SQL</title>
-  <link rel="stylesheet" href="/style.css?v=achievements4">
+  <link rel="stylesheet" href="/style.css?v=editor-input">
 </head>
 
 <body>
@@ -125,11 +125,14 @@
                 spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" wrap="off"
                 placeholder="Write complete code here…"></textarea>
             </div>
+            <p id="editor-keyboard-help" class="editor-keyboard-help" hidden>
+              Tab / Shift+Tab changes indentation. Esc, then Tab moves focus out of the editor.
+            </p>
 
             <div class="editor-actions">
               <div class="actions-left">
                 <button id="run-btn" class="btn-primary" type="button">Run &amp; Grade</button>
-                <kbd>Ctrl + Enter</kbd>
+                <kbd>Ctrl / ⌘ + Enter</kbd>
               </div>
               <button id="preview-btn" class="btn-ghost btn-sm" type="button" hidden>Preview HTML</button>
             </div>
@@ -302,7 +305,7 @@
     <div id="achievement-toast-progress" class="achievement-toast-progress" aria-hidden="true"></div>
   </div>
 
-  <script src="/app.js?v=achievements4"></script>
+  <script src="/app.js?v=editor-input"></script>
 </body>
 
 </html>

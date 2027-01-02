@@ -22,8 +22,8 @@ const state = {
   drafts: {},
   status: {}, // id -> "pass" | "fail"
   results: {}, // id -> last judge JSON response
-  history: {}, // id -> { stack: [{ value, start, end }], index, lastPush }
-  draftSyncTimer: null,
+  history: {}, // id -> { stack, index, inputType, lastEditAt }
+  draftSyncTimers: new Map(),
   lastDeleted: { name: "", at: 0 },
 };
 
@@ -36,72 +36,55 @@ function getHistory(id, initialValue = "") {
     state.history[id] = {
       stack: [{ value: initialValue, start: initialValue.length, end: initialValue.length }],
       index: 0,
-      lastPush: 0,
     };
   }
   return state.history[id];
 }
 
-function recordHistory(id, value, start, end, force = false) {
+function rememberEditorSelection(id, editor) {
+  const h = getHistory(id, editor.value);
+  const current = h.stack[h.index];
+  if (current.value !== editor.value) return;
+  if (current.start !== editor.selectionStart || current.end !== editor.selectionEnd) {
+    h.inputType = "";
+  }
+  current.start = editor.selectionStart;
+  current.end = editor.selectionEnd;
+  current.direction = editor.selectionDirection;
+}
+
+function recordHistory(id, editor, inputType) {
+  const { value, selectionStart: start, selectionEnd: end, selectionDirection: direction } = editor;
   const h = getHistory(id, value);
   const current = h.stack[h.index];
-  if (current && current.value === value) return;
+  if (current.value === value) return;
 
   const now = Date.now();
-  // Drop redo branch if user typed after undoing
-  if (h.index < h.stack.length - 1) {
-    h.stack = h.stack.slice(0, h.index + 1);
-  }
-
-  // Coalesce rapid typing into fewer undo steps; always snapshot on force (Tab/Clear/paste)
-  const shouldCoalesce = !force && h.stack.length > 1 && now - h.lastPush < 400 &&
-    Math.abs(value.length - current.value.length) <= 2;
+  const canGroup = ["insertText", "deleteContentBackward", "deleteContentForward"].includes(inputType);
+  const shouldCoalesce = canGroup && h.inputType === inputType && now - h.lastEditAt < 400;
+  const entry = { value, start, end, direction };
 
   if (shouldCoalesce) {
-    h.stack[h.index] = { value, start, end };
+    h.stack[h.index] = entry;
   } else {
-    h.stack.push({ value, start, end });
-    if (h.stack.length > 200) {
-      h.stack.shift();
-    } else {
-      h.index += 1;
-    }
-    h.lastPush = now;
+    h.stack.splice(h.index + 1, h.stack.length, entry);
+    if (h.stack.length > 200) h.stack.shift();
+    h.index = h.stack.length - 1;
   }
+  h.inputType = inputType;
+  h.lastEditAt = now;
 }
 
-function applyHistoryEntry(entry) {
-  const editor = el("editor");
-  const q = activeQuestion();
+function stepEditorHistory(q, editor, delta) {
+  const h = getHistory(q.id, editor.value);
+  const entry = h.stack[h.index + delta];
+  if (!entry) return;
+  h.index += delta;
+  h.inputType = "";
   editor.value = entry.value;
-  editor.selectionStart = entry.start;
-  editor.selectionEnd = entry.end;
-  if (q) {
-    state.drafts[q.id] = entry.value;
-    persist();
-    el("save-status").textContent = entry.value ? "Saved locally" : "";
-  }
-  updateLineNumbers();
-}
-
-function undoEditor() {
-  const q = activeQuestion();
-  if (!q) return;
-  const h = getHistory(q.id, el("editor").value);
-  if (h.index > 0) {
-    h.index -= 1;
-    applyHistoryEntry(h.stack[h.index]);
-  }
-}
-
-function redoEditor() {
-  const q = activeQuestion();
-  if (!q) return;
-  const h = getHistory(q.id, el("editor").value);
-  if (h.index < h.stack.length - 1) {
-    h.index += 1;
-    applyHistoryEntry(h.stack[h.index]);
-  }
+  editor.setSelectionRange(entry.start, entry.end, entry.direction);
+  revealEditorCaret(editor);
+  saveEditorDraft(q, editor);
 }
 
 const el = (id) => document.getElementById(id);
@@ -338,11 +321,10 @@ function compactHistory() {
   for (const [id, h] of Object.entries(state.history)) {
     if (!h || !Array.isArray(h.stack) || !h.stack.length) continue;
     const keep = 30;
-    const startIdx = Math.max(0, h.stack.length - keep);
+    const startIdx = Math.max(0, Math.min(h.index, h.stack.length - keep));
     out[id] = {
-      stack: h.stack.slice(startIdx),
-      index: Math.max(0, h.index - startIdx),
-      lastPush: h.lastPush || 0,
+      stack: h.stack.slice(startIdx, startIdx + keep),
+      index: h.index - startIdx,
     };
   }
   return out;
@@ -518,18 +500,29 @@ const ANSWER_TYPES = {
   sql: "SQLite", short: "Short answer", rows: "Query output",
 };
 
+const EDITOR_INDENTS = { html: 2, template: 2, flask: 4, sql: 4 };
+const EDITOR_PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"', "'": "'" };
+const HTML_VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
+
 function gradeLabel(q) {
   return q.kind === "short" ? "Check key points" : q.kind === "rows" ? "Check rows" : "Run & Grade";
 }
 
 function renderHtmlPreview(code, scroll = false) {
   const panel = el("preview-panel");
-  const frame = el("html-preview");
+  let frame = el("html-preview");
+  if (panel.hidden) {
+    // The embedded browser can leave a reused srcdoc frame blank after hiding it.
+    const freshFrame = frame.cloneNode(false);
+    freshFrame.removeAttribute("srcdoc");
+    frame.replaceWith(freshFrame);
+    frame = freshFrame;
+    panel.hidden = false;
+  }
   const trimmed = (code || "").trim();
   frame.srcdoc = trimmed
     ? code
     : `<!DOCTYPE html><html><body style="font-family:system-ui,sans-serif;color:#64748b;padding:16px;margin:0;">Preview is empty. Write some HTML in the editor above.</body></html>`;
-  panel.hidden = false;
   if (scroll) {
     panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
@@ -537,6 +530,13 @@ function renderHtmlPreview(code, scroll = false) {
 
 function hideHtmlPreview() {
   el("preview-panel").hidden = true;
+}
+
+function updateEditorAfterEdit() {
+  updateLineNumbers();
+  if (!el("preview-panel").hidden && activeQuestion()?.kind === "html") {
+    renderHtmlPreview(el("editor").value);
+  }
 }
 
 function renderJudgeResult(q, data) {
@@ -683,12 +683,18 @@ function selectQuestion(id) {
   el("q-note").textContent = q.note || "";
   el("q-note").hidden = !q.note;
   el("answer-kind").textContent = ANSWER_TYPES[q.kind];
-  el("editor").placeholder = q.kind === "short" ? "Answer in English…" :
+  const editor = el("editor");
+  editor.placeholder = q.kind === "short" ? "Answer in English…" :
     q.kind === "rows" ? "One row per line, with | between columns…" : "Write complete code here…";
+  const indentWidth = EDITOR_INDENTS[q.kind];
+  editor.style.tabSize = indentWidth ?? 4;
+  el("editor-keyboard-help").hidden = !indentWidth;
+  if (indentWidth) editor.setAttribute("aria-describedby", "editor-keyboard-help");
+  else editor.removeAttribute("aria-describedby");
   if (!el("run-btn").disabled) el("run-btn").textContent = gradeLabel(q);
   el("editor-filename").textContent = q.filename;
   const initialDraft = state.drafts[q.id] ?? "";
-  el("editor").value = initialDraft;
+  editor.value = initialDraft;
   getHistory(q.id, initialDraft);
   el("save-status").textContent = initialDraft ? "Saved locally" : "";
   updateLineNumbers();
@@ -733,20 +739,18 @@ function activeQuestion() {
 }
 
 function scheduleCloudDraftSave(id, code) {
-  if (!state.username) return;
-  if (state.draftSyncTimer) clearTimeout(state.draftSyncTimer);
-  state.draftSyncTimer = setTimeout(() => {
+  const { courseId: course, username, draftSyncTimers } = state;
+  if (!username) return;
+  const key = JSON.stringify([username, course, id]);
+  clearTimeout(draftSyncTimers.get(key));
+  draftSyncTimers.set(key, setTimeout(() => {
+    draftSyncTimers.delete(key);
     fetch("/api/draft", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        course: state.courseId,
-        username: state.username,
-        id,
-        code,
-      }),
+      body: JSON.stringify({ course, username, id, code }),
     }).catch(() => {});
-  }, 800);
+  }, 800));
 }
 
 async function performLogin(username) {
@@ -973,113 +977,196 @@ function renderCoverageModal() {
     `Overall Mastery: ${grandPassed} / ${grandTotal} passed (${grandPct}%)`;
 }
 
-function initEvents() {
-  const editor = el("editor");
-  editor.addEventListener("input", () => {
-    const q = activeQuestion();
-    if (q) {
-      state.drafts[q.id] = editor.value;
-      persist();
-      scheduleCloudDraftSave(q.id, editor.value);
-      el("save-status").textContent = "Saved";
-      recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, false);
-      if (q.kind === "html" && !el("preview-panel").hidden) {
-        renderHtmlPreview(editor.value, false);
-      }
-    }
-    updateLineNumbers();
+function saveEditorDraft(q, editor) {
+  state.drafts[q.id] = editor.value;
+  persist();
+  scheduleCloudDraftSave(q.id, editor.value);
+  el("save-status").textContent = "Saved locally";
+  updateEditorAfterEdit();
+}
+
+function lineStartAt(value, offset) {
+  return offset === 0 ? 0 : value.lastIndexOf("\n", offset - 1) + 1;
+}
+
+function revealEditorCaret(editor) {
+  const caret = editor.selectionDirection === "backward" ? editor.selectionStart : editor.selectionEnd;
+  const prefix = editor.value.slice(0, caret);
+  const style = getComputedStyle(editor);
+  const lineHeight = parseFloat(style.lineHeight);
+  const top = (prefix.split("\n").length - 1) * lineHeight;
+  const bottom = top + lineHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  if (top < editor.scrollTop) editor.scrollTop = top;
+  else if (bottom > editor.scrollTop + editor.clientHeight) editor.scrollTop = bottom - editor.clientHeight;
+  if (/^[ \t]*$/.test(prefix.slice(lineStartAt(editor.value, caret)))) editor.scrollLeft = 0;
+}
+
+function spacesToTabStop(prefix, width) {
+  const column = prefix.length - prefix.lastIndexOf("\t") - 1;
+  return width - column % width;
+}
+
+function indentEditorLines(editor, width, outdent) {
+  const { value, selectionStart: start, selectionEnd: end } = editor;
+  const from = lineStartAt(value, start);
+  if (start === end && !outdent) {
+    return { text: " ".repeat(spacesToTabStop(value.slice(from, start), width)) };
+  }
+
+  // A selection ending at column zero leaves that final line alone.
+  const nextBreak = value.indexOf("\n", Math.max(start, end - 1));
+  const to = nextBreak === -1 ? value.length : nextBreak;
+  let offset = from;
+  let startShift = 0;
+  let endShift = 0;
+  const lines = value.slice(from, to).split("\n").map(line => {
+    const leadingSpaces = line.match(/^ */)[0].length;
+    const removed = outdent ? Math.min(width, leadingSpaces + Number(line[leadingSpaces] === "\t")) : 0;
+    const added = outdent ? 0 : width;
+    if (start >= offset) startShift += added - Math.min(removed, start - offset);
+    if (end >= offset) endShift += added - Math.min(removed, end - offset);
+    offset += line.length + 1;
+    return " ".repeat(added) + line.slice(removed);
   });
+  return { text: lines.join("\n"), from, to, start: start + startShift, end: end + endShift,
+    direction: editor.selectionDirection };
+}
+
+function editorNewline(kind, width, before, after, start, end) {
+  const leading = before.match(/^[ \t]*/)[0];
+  const line = before.trimEnd();
+  const last = line.at(-1);
+  const continuation = last && "([{".includes(last);
+  const pythonBlock = kind === "flask" &&
+    /^\s*(?:async\s+)?(?:class|def|if|elif|else|for|while|try|except|finally|with|match|case)\b.*:\s*(?:#.*)?$/.test(line);
+  const tag = (kind === "html" || kind === "template") && !line.endsWith("/>")
+    ? line.match(/<([a-z][\w:-]*)(?:[^<>"']|"[^"]*"|'[^']*')*>$/i)?.[1].toLowerCase()
+    : null;
+  const htmlBlock = tag && !HTML_VOID_TAGS.has(tag);
+  if (!leading && !continuation && !pythonBlock && !htmlBlock) return null;
+
+  const indent = leading + (continuation || pythonBlock || htmlBlock ? " ".repeat(width) : "");
+  const gap = after.match(/^[ \t]*/)[0].length;
+  const next = after.slice(gap);
+  const closesBlock = (continuation && next.startsWith(EDITOR_PAIRS[last])) ||
+    (htmlBlock && next.toLowerCase().startsWith(`</${tag}>`));
+  const newline = "\n" + indent;
+  return { text: closesBlock ? newline + "\n" + leading : newline,
+    to: closesBlock ? end + gap : end, start: start + newline.length };
+}
+
+function codeEditorEdit(editor, q, key) {
+  if (key.length !== 1 && key !== "Enter" && key !== "Backspace") return null;
+  const width = EDITOR_INDENTS[q.kind];
+  const { value, selectionStart: start, selectionEnd: end } = editor;
+  const before = value.slice(lineStartAt(value, start), start);
+  if (key === "Enter") return editorNewline(q.kind, width, before, value.slice(end), start, end);
+
+  const previous = value[start - 1];
+  const next = value[end];
+  const selected = start !== end;
+  if (key === "Backspace" && !selected) {
+    if (Object.hasOwn(EDITOR_PAIRS, previous) && EDITOR_PAIRS[previous] === next) {
+      return { text: "", from: start - 1, to: end + 1 };
+    }
+    if (/^[ \t]+$/.test(before)) {
+      const trailingSpaces = before.match(/ *$/)[0].length;
+      const remove = trailingSpaces ? (trailingSpaces - 1) % width + 1 : 1;
+      return { text: "", from: start - remove };
+    }
+  }
+
+  const closing = Object.hasOwn(EDITOR_PAIRS, key) ? EDITOR_PAIRS[key] : null;
+  if (selected && closing) {
+    return { text: key + value.slice(start, end) + closing, start: start + 1, end: end + 1,
+      direction: editor.selectionDirection };
+  }
+  if (!selected && key === next && Object.values(EDITOR_PAIRS).includes(key)) {
+    return { text: "", from: end + 1, to: end + 1 };
+  }
+  if (closing && (!next || /[\s)\]}>,;:]/.test(next)) &&
+      (key !== closing || !previous || /[\s([{=,:]/.test(previous))) {
+    return { text: key + closing, start: start + 1 };
+  }
+  return null;
+}
+
+function applyEditorEdit(q, editor, edit) {
+  const { text, from = editor.selectionStart, to = editor.selectionEnd,
+    start = from + text.length, end = start, direction = "none" } = edit;
+  if (editor.value.slice(from, to) === text) {
+    editor.setSelectionRange(start, end, direction);
+    return;
+  }
+  rememberEditorSelection(q.id, editor);
+  editor.setRangeText(text, from, to);
+  editor.setSelectionRange(start, end, direction);
+  revealEditorCaret(editor);
+  recordHistory(q.id, editor, "");
+  saveEditorDraft(q, editor);
+}
+
+function initEditorEvents(editor) {
+  let allowTabFocus = false;
+
+  editor.addEventListener("beforeinput", e => {
+    const q = activeQuestion();
+    if (!q) return;
+    if (e.cancelable && (e.inputType === "historyUndo" || e.inputType === "historyRedo")) {
+      e.preventDefault();
+      stepEditorHistory(q, editor, e.inputType === "historyUndo" ? -1 : 1);
+    } else {
+      rememberEditorSelection(q.id, editor);
+    }
+  });
+
+  const finishInput = (e) => {
+    const q = activeQuestion();
+    if (!q || e.isComposing) return;
+    recordHistory(q.id, editor, e.inputType || "");
+    saveEditorDraft(q, editor);
+  };
+  editor.addEventListener("input", finishInput);
+  editor.addEventListener("compositionend", finishInput);
 
   editor.addEventListener("scroll", () => {
     el("line-numbers").scrollTop = editor.scrollTop;
   });
+  editor.addEventListener("blur", () => { allowTabFocus = false; });
 
   editor.addEventListener("keydown", (e) => {
+    const q = activeQuestion();
+    if (!q || e.isComposing || e.keyCode === 229) return;
+
+    const releaseTab = allowTabFocus && e.key === "Tab";
+    allowTabFocus = e.key === "Escape";
+    if (releaseTab) return;
+
     const mod = e.ctrlKey || e.metaKey;
+    const lowerKey = e.key.toLowerCase();
     if (mod && e.key === "Enter") {
       e.preventDefault();
       runAndGrade();
       return;
     }
-    if (mod && !e.shiftKey && e.key.toLowerCase() === "z") {
+    if (mod && !e.altKey && (lowerKey === "z" || lowerKey === "y")) {
       e.preventDefault();
-      undoEditor();
+      stepEditorHistory(q, editor, lowerKey === "y" || e.shiftKey ? 1 : -1);
       return;
     }
-    if (mod && ((e.shiftKey && e.key.toLowerCase() === "z") || e.key.toLowerCase() === "y")) {
-      e.preventDefault();
-      redoEditor();
-      return;
-    }
-    if (e.key === "Enter" && !mod && !e.altKey) {
-      const start = editor.selectionStart;
-      const end = editor.selectionEnd;
-      const lineStart = editor.value.lastIndexOf("\n", start - 1) + 1;
-      const currentLine = editor.value.slice(lineStart, start);
-      const indentMatch = currentLine.match(/^[ \t]*/);
-      const indent = indentMatch ? indentMatch[0] : "";
-      if (indent) {
-        e.preventDefault();
-        const q = activeQuestion();
-        if (q) recordHistory(q.id, editor.value, start, end, true);
-        const insert = "\n" + indent;
-        editor.value = editor.value.slice(0, start) + insert + editor.value.slice(end);
-        editor.selectionStart = editor.selectionEnd = start + insert.length;
-        if (q) {
-          state.drafts[q.id] = editor.value;
-          persist();
-          el("save-status").textContent = "Saved locally";
-          recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, true);
-        }
-        updateLineNumbers();
-      }
-      return;
-    }
-    if (e.key === "Backspace" && !mod && !e.altKey && !e.shiftKey) {
-      const start = editor.selectionStart;
-      const end = editor.selectionEnd;
-      if (start === end && start > 0) {
-        const lineStart = editor.value.lastIndexOf("\n", start - 1) + 1;
-        const beforeCursor = editor.value.slice(lineStart, start);
-        if (/^ +$/.test(beforeCursor)) {
-          const q = activeQuestion();
-          const step = q && q.kind === "html" ? 2 : 4;
-          if (beforeCursor.length >= step && beforeCursor.length % step === 0) {
-            e.preventDefault();
-            if (q) recordHistory(q.id, editor.value, start, end, true);
-            editor.value = editor.value.slice(0, start - step) + editor.value.slice(end);
-            editor.selectionStart = editor.selectionEnd = start - step;
-            if (q) {
-              state.drafts[q.id] = editor.value;
-              persist();
-              scheduleCloudDraftSave(q.id, editor.value);
-              el("save-status").textContent = "Saved";
-              recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, true);
-            }
-            updateLineNumbers();
-            return;
-          }
-        }
-      }
-    }
-    if (e.key === "Tab") {
-      e.preventDefault();
-      const q = activeQuestion();
-      const indent = q && q.kind === "html" ? "  " : "    ";
-      const start = editor.selectionStart;
-      const end = editor.selectionEnd;
-      if (q) recordHistory(q.id, editor.value, start, end, true);
-      editor.value = editor.value.slice(0, start) + indent + editor.value.slice(end);
-      editor.selectionStart = editor.selectionEnd = start + indent.length;
-      if (q) {
-        state.drafts[q.id] = editor.value;
-        persist();
-        el("save-status").textContent = "Saved locally";
-        recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, true);
-      }
-      updateLineNumbers();
-    }
+
+    const width = EDITOR_INDENTS[q.kind];
+    if (!width || mod || e.altKey) return;
+    const edit = e.key === "Tab" ? indentEditorLines(editor, width, e.shiftKey) : codeEditorEdit(editor, q, e.key);
+    if (!edit) return;
+    e.preventDefault();
+    applyEditorEdit(q, editor, edit);
   });
+}
+
+function initEvents() {
+  const editor = el("editor");
+  initEditorEvents(editor);
 
   el("run-btn").addEventListener("click", runAndGrade);
   el("manual-pass-btn").addEventListener("click", () => submitManualGrade("pass"));
@@ -1096,13 +1183,8 @@ function initEvents() {
   el("clear-btn").addEventListener("click", () => {
     const q = activeQuestion();
     if (!q) return;
-    recordHistory(q.id, editor.value, editor.selectionStart, editor.selectionEnd, true);
-    editor.value = "";
-    delete state.drafts[q.id];
-    persist();
-    recordHistory(q.id, "", 0, 0, true);
+    applyEditorEdit(q, editor, { text: "", from: 0, to: editor.value.length });
     el("save-status").textContent = "Cleared";
-    updateLineNumbers();
     editor.focus();
   });
   el("prev-btn").addEventListener("click", () => stepQuestion(-1));
@@ -1203,10 +1285,8 @@ function initEvents() {
         deleteError.hidden = false;
         return;
       }
-      if (state.draftSyncTimer) {
-        clearTimeout(state.draftSyncTimer);
-        state.draftSyncTimer = null;
-      }
+      for (const timer of state.draftSyncTimers.values()) clearTimeout(timer);
+      state.draftSyncTimers.clear();
       const deletedName = data.deleted || state.username;
       state.lastDeleted = { name: deletedName.toLowerCase(), at: Date.now() };
       localStorage.removeItem(courseStorageKey(state.courseId));
