@@ -387,6 +387,13 @@ const CAT_TAG_LABEL = {
   "cf-fill": "FILL",
   "cf-short": "SHORT",
   "cf-paper": "PAPER",
+  "cf-t1": "Q1·进制",
+  "cf-t2": "Q2·布尔",
+  "cf-t3": "Q3·ALU",
+  "cf-t4": "Q4·浮点",
+  "cf-t5": "Q5·时序",
+  "cf-t6": "Q6·设计",
+  "cf-t7": "Q7·缓存",
 };
 
 function activeCategories() {
@@ -511,6 +518,13 @@ const SECTION_META = {
   "cf-fill": "PART 2 – Short Calculations & Fill-in",
   "cf-short": "PART 3 – Concepts & Short Answer",
   "cf-paper": "PART 4 – Design & Handwritten Diagrams",
+  "cf-t1": "PART 1 – Q1: Number Systems & Encoding",
+  "cf-t2": "PART 1 – Q2: Boolean Algebra & Logic Gates",
+  "cf-t3": "PART 1 – Q3: Adders, ALU & Fetch-Execute",
+  "cf-t4": "PART 2 – Q4: Shifts & IEEE 754 Floating Point",
+  "cf-t5": "PART 2 – Q5: Sequential Analysis & Timing",
+  "cf-t6": "PART 2 – Q6: Sequential & FSM Design",
+  "cf-t7": "PART 2 – Q7: Memory Hierarchy & Cache",
 };
 
 const ANSWER_TYPES = {

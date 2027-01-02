@@ -416,6 +416,22 @@ progress {
 .cat-dot-cf-short { background: #ea580c; }
 .cat-dot-cf-paper { background: #7c3aed; }
 
+.cat-tag-cf-t1 { color: #0369a1; background: #e0f2fe; border-color: #7dd3fc; }
+.cat-tag-cf-t2 { color: #0f766e; background: #ccfbf1; border-color: #5eead4; }
+.cat-tag-cf-t3 { color: #1d4ed8; background: #dbeafe; border-color: #93c5fd; }
+.cat-tag-cf-t4 { color: #c2410c; background: #ffedd5; border-color: #fdba74; }
+.cat-tag-cf-t5 { color: #a16207; background: #fef9c3; border-color: #fde047; }
+.cat-tag-cf-t6 { color: #6d28d9; background: #ede9fe; border-color: #c4b5fd; }
+.cat-tag-cf-t7 { color: #be123c; background: #ffe4e6; border-color: #fda4af; }
+
+.cat-dot-cf-t1 { background: #0284c7; }
+.cat-dot-cf-t2 { background: #0d9488; }
+.cat-dot-cf-t3 { background: #2563eb; }
+.cat-dot-cf-t4 { background: #ea580c; }
+.cat-dot-cf-t5 { background: #ca8a04; }
+.cat-dot-cf-t6 { background: #7c3aed; }
+.cat-dot-cf-t7 { background: #e11d48; }
+
 /* CF MCQ, Fill-in, and Handwritten Paper Panels */
 .mcq-panel, .fill-panel, .paper-panel {
   padding: 16px;

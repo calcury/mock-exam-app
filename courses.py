@@ -10,7 +10,8 @@ COMP 1048 combines:
 """
 
 from cf_graders import grade_cf
-from cf_questions import CF_COVERAGE, CF_QUESTIONS
+from cf_questions import CF_COVERAGE
+from cf_reorg import CF_CATEGORIES, CF_EXAM_QUESTIONS
 from graders import grade_answer
 from legacy_graders import (
     grade_flask as legacy_grade_flask,
@@ -113,21 +114,15 @@ COURSES = [
         "shortName": "CF",
         "title": "COMP 1036 · Computer Fundamentals",
         "examHeader": "COMP1036/AE1CSF",
-        "subtitle": "MCQ (10) · Fill-in (10) · Short (6) · Handwritten (6)",
-        "questions": CF_QUESTIONS,
-        "questionsById": {q["id"]: q for q in CF_QUESTIONS},
+        "subtitle": "T1 进制(5) · T2 布尔(5) · T3 ALU(5) · T4 浮点(6) · T5 时序(6) · T6 设计(5) · T7 缓存(7)",
+        "questions": CF_EXAM_QUESTIONS,
+        "questionsById": {q["id"]: q for q in CF_EXAM_QUESTIONS},
         "coverage": CF_COVERAGE,
         "coverageTitle": "2026-27 CF Syllabus & Sample Question Coverage",
         "grader": grade_cf,
         "strictRetry": True,
         "allowManualOverrideAll": True,
-        "categories": [
-            {"id": "all", "label": "All"},
-            {"id": "cf-mcq", "label": "选择题 MCQ", "tag": "MCQ"},
-            {"id": "cf-fill", "label": "填空题 Fill", "tag": "FILL"},
-            {"id": "cf-short", "label": "简答题 Short", "tag": "SHORT"},
-            {"id": "cf-paper", "label": "手写题 Paper", "tag": "PAPER"},
-        ],
+        "categories": CF_CATEGORIES,
     },
 ]
 
