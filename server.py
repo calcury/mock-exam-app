@@ -16,6 +16,7 @@ from courses import COURSES, DEFAULT_COURSE_ID, get_course
 from achievements.backfill import backfill as backfill_achievements
 from achievements.checker import check_after_submission
 from achievements.definitions import BY_CODE, DEFINITIONS
+from achievements.progress import compute_progress
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -185,9 +186,14 @@ def user_achievements():
             query += " AND scope_key IN ('global', ?)"
             params.append(get_course(course_id)["id"])
         rows = conn.execute(query + " ORDER BY unlocked_at, achievement_code", params).fetchall()
-        return jsonify({"username": username, "unlocked": [
-            _achievement_payload(row[0], row[1], row[2]) for row in rows
-        ]})
+        unlocked_keys = {(row[0], row[1]) for row in rows}
+        active_course = get_course(course_id) if course_id else None
+        progress_map = compute_progress(conn, username, COURSES, active_course, unlocked_keys)
+        return jsonify({
+            "username": username,
+            "unlocked": [_achievement_payload(row[0], row[1], row[2]) for row in rows],
+            "progress": progress_map,
+        })
     finally:
         conn.close()
 

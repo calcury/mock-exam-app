@@ -103,7 +103,7 @@ function formatAchievementDate(value) {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString();
 }
 
-function achievementCard(item, unlocked = false, hidden = false) {
+function achievementCard(item, unlocked = false, hidden = false, progress = null) {
   const card = document.createElement("article");
   card.className = `achievement-card${unlocked ? "" : " locked"}${hidden ? " hidden-achievement" : ""}`;
   const icon = document.createElement("span");
@@ -123,6 +123,24 @@ function achievementCard(item, unlocked = false, hidden = false) {
     meta.className = `achievement-rarity rarity-${item.rarity}`;
     meta.textContent = item.rarity + (unlocked ? ` · ${formatAchievementDate(item.unlocked_at)}` : "");
     copy.append(title, description, meta);
+    if (progress && typeof progress.target === "number" && progress.target > 0) {
+      const pct = unlocked ? 100 : Math.max(0, Math.min(100, progress.pct || 0));
+      const wrap = document.createElement("div");
+      wrap.className = "ach-progress-wrap";
+      const track = document.createElement("div");
+      track.className = "ach-progress-track";
+      const fill = document.createElement("div");
+      fill.className = "ach-progress-fill";
+      fill.style.width = `${pct}%`;
+      track.append(fill);
+      const label = document.createElement("span");
+      label.className = "ach-progress-text";
+      label.textContent = progress.label
+        ? `${progress.label} · ${pct}%`
+        : `${progress.current} / ${progress.target} · ${pct}%`;
+      wrap.append(track, label);
+      copy.append(wrap);
+    }
   }
   card.append(icon);
   if (!hidden || unlocked) card.append(copy);
@@ -154,6 +172,7 @@ async function loadAchievementCollection() {
     if (requestId !== achievementCollectionRequest || username !== state.username ||
         courseId !== state.courseId || unlockedData.username !== username) return;
     const unlocked = unlockedData.unlocked || [];
+    const progressMap = unlockedData.progress || {};
     const earned = new Map(unlocked.map(item => [`${item.code}:${item.scope_key}`, item]));
     const global = el("achievements-global");
     const scoped = el("achievements-course");
@@ -167,13 +186,13 @@ async function loadAchievementCollection() {
         continue;
       }
       const award = earned.get(`${item.code}:${item.scope === "global" ? "global" : courseId}`);
-      const card = achievementCard(award || item, Boolean(award));
+      const card = achievementCard(award || item, Boolean(award), false, progressMap[item.code] || null);
       (item.scope === "global" ? global : scoped).append(card);
     }
     for (const item of unlocked.filter(award => award.rarity === "secret")) {
       // Replace one generic locked slot; locked hidden metadata never enters client state.
       const placeholder = hidden.querySelector(".hidden-achievement.locked");
-      if (placeholder) placeholder.replaceWith(achievementCard(item, true, true));
+      if (placeholder) placeholder.replaceWith(achievementCard(item, true, true, progressMap[item.code] || null));
     }
     el("achievements-course-title").textContent = `${state.courseMeta?.code || courseId} achievements`;
     content.hidden = false;
