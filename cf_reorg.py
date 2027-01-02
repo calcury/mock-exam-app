@@ -10,6 +10,7 @@ Reorganizes COMP 1036 CF questions strictly by 2026-27 Exam Question Order:
 Total: 39 questions (all 32 existing IDs preserved so zero progress is lost!).
 """
 
+from cf_extra import CF_EXTRA_QUESTIONS
 from cf_questions import CF_QUESTIONS
 
 _DIFF_ORDER = {"Foundation": 0, "Exam-style": 1, "Hard": 2, "Boss": 3}
@@ -181,6 +182,8 @@ def build_exam_ordered_cf_questions():
         q["category"] = TOPIC_MAP[q["id"]]
         grouped[q["category"]].append(q)
     for raw in NEW_TOPIC_QUESTIONS:
+        grouped[raw["category"]].append(dict(raw))
+    for raw in CF_EXTRA_QUESTIONS:
         grouped[raw["category"]].append(dict(raw))
 
     ordered = []

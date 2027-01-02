@@ -114,7 +114,7 @@ COURSES = [
         "shortName": "CF",
         "title": "COMP 1036 · Computer Fundamentals",
         "examHeader": "COMP1036/AE1CSF",
-        "subtitle": "T1 进制(5) · T2 布尔(5) · T3 ALU(5) · T4 浮点(6) · T5 时序(6) · T6 设计(5) · T7 缓存(7)",
+        "subtitle": "T1 进制(10) · T2 布尔(10) · T3 ALU(10) · T4 浮点(12) · T5 时序(12) · T6 设计(10) · T7 缓存(14)",
         "questions": CF_EXAM_QUESTIONS,
         "questionsById": {q["id"]: q for q in CF_EXAM_QUESTIONS},
         "coverage": CF_COVERAGE,
