@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>COMP1048 Mock Exam — HTML · Flask · SQL</title>
-  <link rel="stylesheet" href="/style.css?v=editor-input">
+  <link rel="stylesheet" href="/style.css?v=cf1">
 </head>
 
 <body>
@@ -119,11 +119,29 @@
               </div>
             </div>
 
-            <div class="editor-wrap">
+            <div id="editor-wrap" class="editor-wrap">
               <pre id="line-numbers" class="line-numbers" aria-hidden="true">1</pre>
               <textarea id="editor" class="plain-editor" aria-label="Plain text code editor (no syntax highlighting)"
                 spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" wrap="off"
                 placeholder="Write complete code here…"></textarea>
+            </div>
+            <div id="mcq-panel" class="mcq-panel" hidden></div>
+            <div id="fill-panel" class="fill-panel" hidden>
+              <label for="fill-input" class="fill-label">Your Answer:</label>
+              <input id="fill-input" class="login-input" type="text" autocomplete="off" spellcheck="false" placeholder="Type your answer and press Enter…">
+            </div>
+            <div id="paper-panel" class="paper-panel" hidden>
+              <div class="paper-icon">📝</div>
+              <div class="paper-body">
+                <strong>纸笔手写题</strong>
+                <p class="muted">请在纸上完成作图 / 推导过程，完成后点击下方「显示参考答案」，对照答案后点击「✓ 我做对了」或「× 我做错了」。</p>
+                <div class="paper-actions">
+                  <button id="paper-reveal-btn" class="btn-primary btn-sm" type="button">显示参考答案</button>
+                  <button id="paper-pass-btn" class="btn-manual btn-manual-pass" type="button" hidden>✓ 我做对了</button>
+                  <button id="paper-fail-btn" class="btn-manual btn-manual-fail" type="button" hidden>× 我做错了</button>
+                </div>
+                <pre id="paper-solution-box" class="plain-pre" style="margin-top:10px;" hidden></pre>
+              </div>
             </div>
             <p id="editor-keyboard-help" class="editor-keyboard-help" hidden>
               Tab / Shift+Tab changes indentation. Esc, then Tab moves focus out of the editor.
@@ -305,7 +323,7 @@
     <div id="achievement-toast-progress" class="achievement-toast-progress" aria-hidden="true"></div>
   </div>
 
-  <script src="/app.js?v=editor-input"></script>
+  <script src="/app.js?v=cf1"></script>
 </body>
 
 </html>

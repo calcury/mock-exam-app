@@ -9,6 +9,8 @@ COMP 1048 combines:
     from `legacy_questions.py` so no existing questions or user progress are lost.
 """
 
+from cf_graders import grade_cf
+from cf_questions import CF_COVERAGE, CF_QUESTIONS
 from graders import grade_answer
 from legacy_graders import (
     grade_flask as legacy_grade_flask,
@@ -94,6 +96,38 @@ COURSES = [
         "coverage": COMBINED_COVERAGE,
         "coverageTitle": "Questions by topic and lecture",
         "grader": _grade_combined,
+        "strictRetry": False,
+        "allowManualOverrideAll": False,
+        "categories": [
+            {"id": "all", "label": "All"},
+            {"id": "html", "label": "HTML", "tag": "HTML"},
+            {"id": "flask", "label": "Flask", "tag": "Flask"},
+            {"id": "sql-create", "label": "SQL CREATE", "tag": "CREATE"},
+            {"id": "sql-select", "label": "SQL SELECT", "tag": "SELECT"},
+            {"id": "sql-dml", "label": "UPDATE/DELETE", "tag": "UPDATE/DEL"},
+        ],
+    },
+    {
+        "id": "comp1036",
+        "code": "COMP 1036",
+        "shortName": "CF",
+        "title": "COMP 1036 · Computer Fundamentals",
+        "examHeader": "COMP1036/AE1CSF",
+        "subtitle": "MCQ (10) · Fill-in (10) · Short (6) · Handwritten (6)",
+        "questions": CF_QUESTIONS,
+        "questionsById": {q["id"]: q for q in CF_QUESTIONS},
+        "coverage": CF_COVERAGE,
+        "coverageTitle": "2026-27 CF Syllabus & Sample Question Coverage",
+        "grader": grade_cf,
+        "strictRetry": True,
+        "allowManualOverrideAll": True,
+        "categories": [
+            {"id": "all", "label": "All"},
+            {"id": "cf-mcq", "label": "选择题 MCQ", "tag": "MCQ"},
+            {"id": "cf-fill", "label": "填空题 Fill", "tag": "FILL"},
+            {"id": "cf-short", "label": "简答题 Short", "tag": "SHORT"},
+            {"id": "cf-paper", "label": "手写题 Paper", "tag": "PAPER"},
+        ],
     },
 ]
 

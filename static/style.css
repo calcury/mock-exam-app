@@ -390,6 +390,119 @@ progress {
   border-color: #fda4af;
 }
 
+.cat-tag-cf-mcq {
+  color: #0369a1;
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+}
+.cat-tag-cf-fill {
+  color: #0f766e;
+  background: #ccfbf1;
+  border-color: #5eead4;
+}
+.cat-tag-cf-short {
+  color: #c2410c;
+  background: #ffedd5;
+  border-color: #fdba74;
+}
+.cat-tag-cf-paper {
+  color: #6d28d9;
+  background: #ede9fe;
+  border-color: #c4b5fd;
+}
+
+.cat-dot-cf-mcq { background: #0284c7; }
+.cat-dot-cf-fill { background: #0d9488; }
+.cat-dot-cf-short { background: #ea580c; }
+.cat-dot-cf-paper { background: #7c3aed; }
+
+/* CF MCQ, Fill-in, and Handwritten Paper Panels */
+.mcq-panel, .fill-panel, .paper-panel {
+  padding: 16px;
+  background: #fff;
+}
+
+.mcq-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mcq-hint {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.mcq-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  background: var(--surface-alt);
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.mcq-option:hover {
+  border-color: var(--accent);
+  background: #eff6ff;
+}
+
+.mcq-option.selected {
+  border-color: var(--accent);
+  background: #eff6ff;
+}
+
+.mcq-option input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.mcq-key {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--accent);
+  min-width: 20px;
+}
+
+.fill-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.paper-panel {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.paper-icon {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.paper-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.paper-body p {
+  margin: 4px 0 10px;
+}
+
+.paper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
 .cat-dot {
   width: 7px;
   height: 7px;

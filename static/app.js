@@ -360,7 +360,12 @@ function filteredQuestions() {
 function updateProgress() {
   const total = state.questions.length;
   const passed = state.questions.filter((q) => state.status[q.id] === "pass").length;
-  el("progress-text").textContent = `${passed} / ${total} passed`;
+  const failed = state.questions.filter((q) => state.status[q.id] === "fail").length;
+  if (state.courseMeta?.strictRetry) {
+    el("progress-text").textContent = `✓ ${passed} 对 · × ${failed} 错 / ${total}`;
+  } else {
+    el("progress-text").textContent = `${passed} / ${total} passed`;
+  }
   el("progress-bar").max = total;
   el("progress-bar").value = passed;
 }
@@ -378,12 +383,21 @@ const CAT_TAG_LABEL = {
   "sql-create": "CREATE",
   "sql-select": "SELECT",
   "sql-dml": "UPDATE/DEL",
+  "cf-mcq": "MCQ",
+  "cf-fill": "FILL",
+  "cf-short": "SHORT",
+  "cf-paper": "PAPER",
 };
+
+function activeCategories() {
+  const custom = state.courseMeta?.categories;
+  return Array.isArray(custom) && custom.length ? custom : CATEGORIES;
+}
 
 function renderCategories() {
   const wrap = el("cat-tabs");
   wrap.innerHTML = "";
-  for (const cat of CATEGORIES) {
+  for (const cat of activeCategories()) {
     const count =
       cat.id === "all"
         ? state.questions.length
@@ -493,11 +507,16 @@ const SECTION_META = {
   "sql-select": "SECTION B – Relational Database and SQL",
   "sql-dml": "SECTION B – Relational Database and SQL",
   "sql-create": "SECTION C – SQL and Database Design",
+  "cf-mcq": "PART 1 – Multiple Choice",
+  "cf-fill": "PART 2 – Short Calculations & Fill-in",
+  "cf-short": "PART 3 – Concepts & Short Answer",
+  "cf-paper": "PART 4 – Design & Handwritten Diagrams",
 };
 
 const ANSWER_TYPES = {
   html: "HTML document", flask: "Flask route", template: "Jinja template",
   sql: "SQLite", short: "Short answer", rows: "Query output",
+  mcq: "Multiple choice", fill: "Fill in the blank", paper: "Handwritten (self-grade)",
 };
 
 const EDITOR_INDENTS = { html: 2, template: 2, flask: 4, sql: 4 };
@@ -505,7 +524,63 @@ const EDITOR_PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"', "'": "'" };
 const HTML_VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
 
 function gradeLabel(q) {
+  if (q.kind === "mcq" || q.kind === "fill") return "Check Answer";
+  if (q.kind === "paper") return "Self-Grade Below";
   return q.kind === "short" ? "Check key points" : q.kind === "rows" ? "Check rows" : "Run & Grade";
+}
+
+function getCurrentAnswerValue(q) {
+  if (!q) return "";
+  if (q.kind === "mcq") {
+    const checked = [...el("mcq-panel").querySelectorAll("input:checked")].map((i) => i.value);
+    return checked.sort().join(",");
+  }
+  if (q.kind === "fill") {
+    return el("fill-input").value;
+  }
+  return el("editor").value;
+}
+
+function renderMcqOptions(q, savedValue) {
+  const wrap = el("mcq-panel");
+  wrap.innerHTML = "";
+  const hint = document.createElement("div");
+  hint.className = "mcq-hint";
+  hint.textContent = q.multi ? "多选题：请选择所有正确选项" : "单选题：请选择一个选项";
+  wrap.appendChild(hint);
+
+  const selected = new Set(
+    (savedValue || "")
+      .split(/[,;\s]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  for (const opt of q.options || []) {
+    const label = document.createElement("label");
+    label.className = "mcq-option" + (selected.has(opt.key.toLowerCase()) ? " selected" : "");
+    const input = document.createElement("input");
+    input.type = q.multi ? "checkbox" : "radio";
+    input.name = `mcq-${q.id}`;
+    input.value = opt.key;
+    input.checked = selected.has(opt.key.toLowerCase());
+    input.addEventListener("change", () => {
+      for (const row of wrap.querySelectorAll(".mcq-option")) {
+        row.classList.toggle("selected", row.querySelector("input").checked);
+      }
+      const val = getCurrentAnswerValue(q);
+      state.drafts[q.id] = val;
+      persist();
+      scheduleCloudDraftSave(q.id, val);
+    });
+    const keySpan = document.createElement("span");
+    keySpan.className = "mcq-key";
+    keySpan.textContent = opt.key.toUpperCase() + ".";
+    const textSpan = document.createElement("span");
+    textSpan.textContent = opt.text;
+    label.append(input, keySpan, textSpan);
+    wrap.appendChild(label);
+  }
 }
 
 function renderHtmlPreview(code, scroll = false) {
@@ -699,8 +774,32 @@ function selectQuestion(id) {
   el("save-status").textContent = initialDraft ? "Saved locally" : "";
   updateLineNumbers();
 
+  const isMcq = q.kind === "mcq";
+  const isFill = q.kind === "fill";
+  const isPaper = q.kind === "paper";
+  el("editor-wrap").hidden = isMcq || isFill || isPaper;
+  el("mcq-panel").hidden = !isMcq;
+  el("fill-panel").hidden = !isFill;
+  el("paper-panel").hidden = !isPaper;
+  el("run-btn").hidden = isPaper;
+  el("solution-details").hidden = isPaper;
+  if (isMcq) {
+    renderMcqOptions(q, initialDraft);
+  } else if (isFill) {
+    el("fill-input").value = initialDraft;
+  } else if (isPaper) {
+    el("paper-solution-box").hidden = true;
+    el("paper-solution-box").textContent = q.solution || "";
+    el("paper-pass-btn").hidden = true;
+    el("paper-fail-btn").hidden = true;
+    el("paper-reveal-btn").hidden = false;
+  }
+
   el("preview-btn").hidden = q.kind !== "html";
-  el("manual-grade-btns").hidden = q.kind !== "short";
+  const allowManual = q.kind === "short" || q.kind === "paper" || Boolean(state.courseMeta?.allowManualOverrideAll);
+  el("manual-grade-btns").hidden = !allowManual;
+  el("manual-pass-btn").textContent = state.courseMeta?.strictRetry ? "✓ 强行判对" : "✓ 判对";
+  el("manual-fail-btn").textContent = state.courseMeta?.strictRetry ? "× 标为错题" : "× 判错";
 
   if (state.results[q.id]) {
     renderJudgeResult(q, state.results[q.id]);
@@ -829,8 +928,10 @@ async function openLeaderboard() {
 
 async function submitManualGrade(newStatus) {
   const q = activeQuestion();
-  if (!q || q.kind !== "short") return;
-  const code = el("editor").value;
+  if (!q) return;
+  const allowManual = q.kind === "short" || q.kind === "paper" || Boolean(state.courseMeta?.allowManualOverrideAll);
+  if (!allowManual) return;
+  const code = getCurrentAnswerValue(q);
   state.drafts[q.id] = code;
   try {
     const res = await fetch("/api/manual-grade", {
@@ -860,7 +961,7 @@ async function submitManualGrade(newStatus) {
 async function runAndGrade() {
   const q = activeQuestion();
   if (!q) return;
-  const code = el("editor").value;
+  const code = getCurrentAnswerValue(q);
   const gradedUsername = state.username;
   const gradedCourse = state.courseId;
   state.drafts[q.id] = code;
@@ -885,8 +986,12 @@ async function runAndGrade() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Server error");
 
-    if (state.status[q.id] !== "pass") {
-      state.status[q.id] = data.passed ? "pass" : "fail";
+    if (data.lockedFail) {
+      state.status[q.id] = "fail";
+    } else if (state.status[q.id] !== "pass") {
+      if (!(state.courseMeta?.strictRetry && state.status[q.id] === "fail")) {
+        state.status[q.id] = data.passed ? "pass" : "fail";
+      }
     }
     state.results[q.id] = data;
     persist();
@@ -923,13 +1028,7 @@ function formatTimer(sec) {
 function renderCoverageModal() {
   const tbody = el("mastery-tbody");
   tbody.innerHTML = "";
-  const sections = [
-    { id: "html", label: "HTML" },
-    { id: "flask", label: "Flask" },
-    { id: "sql-create", label: "SQL CREATE" },
-    { id: "sql-select", label: "SQL SELECT" },
-    { id: "sql-dml", label: "UPDATE/DELETE" },
-  ];
+  const sections = activeCategories().filter((c) => c.id !== "all");
   let grandTotal = 0;
   let grandPassed = 0;
 
@@ -1171,6 +1270,27 @@ function initEvents() {
   el("run-btn").addEventListener("click", runAndGrade);
   el("manual-pass-btn").addEventListener("click", () => submitManualGrade("pass"));
   el("manual-fail-btn").addEventListener("click", () => submitManualGrade("fail"));
+  el("fill-input").addEventListener("input", () => {
+    const q = activeQuestion();
+    if (!q || q.kind !== "fill") return;
+    state.drafts[q.id] = el("fill-input").value;
+    persist();
+    scheduleCloudDraftSave(q.id, el("fill-input").value);
+  });
+  el("fill-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runAndGrade();
+    }
+  });
+  el("paper-reveal-btn").addEventListener("click", () => {
+    el("paper-solution-box").hidden = false;
+    el("paper-pass-btn").hidden = false;
+    el("paper-fail-btn").hidden = false;
+    el("paper-reveal-btn").hidden = true;
+  });
+  el("paper-pass-btn").addEventListener("click", () => submitManualGrade("pass"));
+  el("paper-fail-btn").addEventListener("click", () => submitManualGrade("fail"));
   el("preview-btn").addEventListener("click", () => {
     const q = activeQuestion();
     if (!q || q.kind !== "html") return;

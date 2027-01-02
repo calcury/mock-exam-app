@@ -253,6 +253,9 @@ def _serialize_course(c):
         "subtitle": c["subtitle"],
         "coverageTitle": c["coverageTitle"],
         "questionCount": len(c["questions"]),
+        "strictRetry": bool(c.get("strictRetry")),
+        "allowManualOverrideAll": bool(c.get("allowManualOverrideAll")),
+        "categories": c.get("categories", []),
     }
 
 
@@ -276,6 +279,8 @@ def _serialize_question(q):
         "figure": q.get("figure", ""),
         "tab": q.get("tab", ""),
         "note": q.get("note", ""),
+        "options": q.get("options", []),
+        "multi": bool(q.get("multi")),
         "sampleTables": _extract_sample_tables(q.get("seedSql")),
         "solution": q.get("solution", ""),
     }
@@ -448,17 +453,30 @@ def grade():
             registry = {c["id"]: c["questionsById"] for c in COURSES}
             prior_ultra = any(registry.get(r[0], {}).get(r[1], {}).get("difficulty") == "Boss"
                               for r in prior_passes)
+            if course.get("strictRetry") and prior_status == "fail" and result["passed"]:
+                # CF rule: retrying a failed question must NOT automatically turn it into pass
+                new_status = "fail"
+                result["lockedFail"] = True
+                result.setdefault("checks", []).append({
+                    "name": "CF 错题锁定（未自动改对）",
+                    "passed": False,
+                    "detail": "本次作答本身正确，但错题重做不会自动判对；如需强行改正请点击「✓ 强行判对」。",
+                })
             conn.execute(
                 """
                 INSERT INTO user_progress (course_id, username, question_id, status, code, result_json, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
                 ON CONFLICT(course_id, username, question_id) DO UPDATE SET
-                    status = CASE WHEN user_progress.status = 'pass' THEN 'pass' ELSE excluded.status END,
+                    status = CASE
+                        WHEN user_progress.status = 'pass' THEN 'pass'
+                        WHEN ? = 1 AND user_progress.status = 'fail' THEN 'fail'
+                        ELSE excluded.status
+                    END,
                     code = excluded.code,
                     result_json = excluded.result_json,
                     updated_at = datetime('now')
                 """,
-                (course["id"], username, qid, new_status, code, json.dumps(result)),
+                (course["id"], username, qid, new_status, code, json.dumps(result), int(bool(course.get("strictRetry")))),
             )
             submitted_at = datetime.now(timezone.utc)
             event = conn.execute("""INSERT INTO submission_events
@@ -508,8 +526,8 @@ def manual_grade():
     q = course["questionsById"].get(qid)
     if not q:
         return jsonify({"error": f"Unknown question id: {qid}"}), 404
-    if q.get("kind") != "short":
-        return jsonify({"error": "Manual grading is only available for short-answer questions."}), 400
+    if q.get("kind") not in ("short", "paper") and not course.get("allowManualOverrideAll"):
+        return jsonify({"error": "Manual grading is only available for short-answer or handwritten questions."}), 400
     if new_status not in ("pass", "fail"):
         return jsonify({"error": "Status must be 'pass' or 'fail'."}), 400
 
