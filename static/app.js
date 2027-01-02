@@ -1529,7 +1529,44 @@ async function loadCourse(courseId) {
   }
 }
 
+const THEME_KEY = "mock_exam_theme_v1";
+
+function applyTheme(mode) {
+  const m = mode === "light" || mode === "dark" ? mode : "system";
+  const prefersDark =
+    window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const resolved = m === "system" ? (prefersDark ? "dark" : "light") : m;
+  document.documentElement.dataset.theme = resolved;
+  document.documentElement.dataset.themeMode = m;
+  try {
+    localStorage.setItem(THEME_KEY, m);
+  } catch (_) {}
+  const sel = el("theme-select");
+  if (sel && sel.value !== m) sel.value = m;
+}
+
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY) || "system";
+  applyTheme(saved);
+  const sel = el("theme-select");
+  if (sel) {
+    sel.value = saved === "light" || saved === "dark" ? saved : "system";
+    sel.addEventListener("change", () => applyTheme(sel.value));
+  }
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemChange = () => {
+      if ((localStorage.getItem(THEME_KEY) || "system") === "system") {
+        applyTheme("system");
+      }
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onSystemChange);
+    else if (mq.addListener) mq.addListener(onSystemChange);
+  }
+}
+
 async function init() {
+  initTheme();
   initEvents();
 
   const savedCourse = localStorage.getItem(COURSE_KEY);

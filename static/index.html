@@ -5,7 +5,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>COMP1048 Mock Exam — HTML · Flask · SQL</title>
-  <link rel="stylesheet" href="/style.css?v=cf3">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("mock_exam_theme_v1") || "system";
+        var dark = t === "dark" || (t === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.documentElement.dataset.themeMode = t;
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css?v=theme1">
 </head>
 
 <body>
@@ -19,6 +29,11 @@
     </div>
 
     <div class="topbar-controls">
+      <select id="theme-select" class="theme-select" aria-label="Theme mode" title="Theme">
+        <option value="system">跟随系统</option>
+        <option value="light">浅色</option>
+        <option value="dark">深色</option>
+      </select>
       <button id="leaderboard-btn" class="btn-ghost btn-sm" type="button">Leaderboard</button>
       <button id="achievements-btn" class="btn-ghost btn-sm" type="button">Achievements</button>
       <button id="coverage-btn" class="btn-ghost btn-sm" type="button">Coverage</button>
@@ -323,7 +338,7 @@
     <div id="achievement-toast-progress" class="achievement-toast-progress" aria-hidden="true"></div>
   </div>
 
-  <script src="/app.js?v=cf2"></script>
+  <script src="/app.js?v=theme1"></script>
 </body>
 
 </html>
