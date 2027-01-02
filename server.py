@@ -267,7 +267,7 @@ def _serialize_question(q):
         "code": q["code"],
         "category": q["category"],
         "difficulty": q["difficulty"],
-        "filename": q["filename"],
+        "filename": q.get("filename") or f"{q['code'].lower()}.txt",
         "title": q["title"],
         "source": q["source"],
         "prompt": q["prompt"],
