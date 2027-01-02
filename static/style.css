@@ -1461,62 +1461,62 @@ kbd {
   background: var(--surface-alt);
   transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
-/* Locked (未激活): rarity-tinted, dimmed & translucent (no flat grayscale!) */
+/* Locked (未激活): deep, muted rarity tint — just a subtle hint of color over dark monochrome */
 .achievement-card.locked {
-  background: rgba(22, 163, 74, 0.08);
-  border-color: rgba(22, 163, 74, 0.24);
-  filter: brightness(0.92);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
+  background: rgba(22, 163, 74, 0.05);
+  border-color: rgba(22, 163, 74, 0.16);
+  filter: grayscale(0.68) brightness(0.78);
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.12);
 }
 .achievement-card.locked .achievement-card-icon {
-  opacity: 0.72;
+  opacity: 0.62;
 }
 .achievement-card.locked:has(.rarity-rare) {
-  background: rgba(2, 132, 199, 0.08);
-  border-color: rgba(2, 132, 199, 0.25);
+  background: rgba(2, 132, 199, 0.05);
+  border-color: rgba(2, 132, 199, 0.17);
 }
 .achievement-card.locked:has(.rarity-epic) {
-  background: rgba(124, 58, 237, 0.08);
-  border-color: rgba(124, 58, 237, 0.25);
+  background: rgba(124, 58, 237, 0.05);
+  border-color: rgba(124, 58, 237, 0.17);
 }
 .achievement-card.locked:has(.rarity-legendary) {
-  background: rgba(217, 119, 6, 0.09);
-  border-color: rgba(217, 119, 6, 0.28);
+  background: rgba(217, 119, 6, 0.055);
+  border-color: rgba(217, 119, 6, 0.18);
 }
 .achievement-card.locked:has(.rarity-secret) {
-  background: rgba(219, 39, 119, 0.08);
-  border-color: rgba(219, 39, 119, 0.26);
+  background: rgba(219, 39, 119, 0.05);
+  border-color: rgba(219, 39, 119, 0.17);
 }
 .achievement-card.hidden-achievement.locked {
-  background: rgba(100, 116, 139, 0.12);
-  border-color: rgba(100, 116, 139, 0.28);
+  background: rgba(100, 116, 139, 0.1);
+  border-color: rgba(100, 116, 139, 0.22);
 }
 
 :root[data-theme="dark"] .achievement-card.locked {
-  background: rgba(22, 163, 74, 0.07);
-  border-color: rgba(74, 222, 128, 0.18);
-  filter: brightness(0.8);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.32);
+  background: rgba(10, 22, 20, 0.72);
+  border-color: rgba(74, 222, 128, 0.11);
+  filter: grayscale(0.68) brightness(0.56);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.48);
 }
 :root[data-theme="dark"] .achievement-card.locked:has(.rarity-rare) {
-  background: rgba(2, 132, 199, 0.08);
-  border-color: rgba(56, 189, 248, 0.2);
+  background: rgba(8, 20, 32, 0.72);
+  border-color: rgba(56, 189, 248, 0.12);
 }
 :root[data-theme="dark"] .achievement-card.locked:has(.rarity-epic) {
-  background: rgba(124, 58, 237, 0.09);
-  border-color: rgba(192, 132, 252, 0.22);
+  background: rgba(18, 12, 32, 0.72);
+  border-color: rgba(192, 132, 252, 0.12);
 }
 :root[data-theme="dark"] .achievement-card.locked:has(.rarity-legendary) {
-  background: rgba(217, 119, 6, 0.08);
-  border-color: rgba(251, 191, 36, 0.22);
+  background: rgba(26, 18, 8, 0.72);
+  border-color: rgba(251, 191, 36, 0.12);
 }
 :root[data-theme="dark"] .achievement-card.locked:has(.rarity-secret) {
-  background: rgba(219, 39, 119, 0.08);
-  border-color: rgba(244, 114, 182, 0.22);
+  background: rgba(26, 10, 20, 0.72);
+  border-color: rgba(244, 114, 182, 0.12);
 }
 :root[data-theme="dark"] .achievement-card.hidden-achievement.locked {
-  background: rgba(51, 65, 85, 0.22);
-  border-color: rgba(100, 116, 139, 0.28);
+  background: rgba(15, 23, 42, 0.7);
+  border-color: rgba(71, 85, 105, 0.22);
 }
 /* Unlocked (已激活): luminous glow border & subtle elevation */
 .achievement-card:not(.locked) {
