@@ -164,13 +164,13 @@ NEW_TOPIC_QUESTIONS = [
 
 CF_CATEGORIES = [
     {"id": "all", "label": "All"},
-    {"id": "cf-t1", "label": "1. 进制与编码", "tag": "Q1·进制"},
-    {"id": "cf-t2", "label": "2. 布尔与逻辑门", "tag": "Q2·布尔"},
-    {"id": "cf-t3", "label": "3. 加法器/ALU/CPU", "tag": "Q3·ALU"},
-    {"id": "cf-t4", "label": "4. 移位与 IEEE 754", "tag": "Q4·浮点"},
-    {"id": "cf-t5", "label": "5. 时序分析与时序图", "tag": "Q5·时序"},
-    {"id": "cf-t6", "label": "6. 时序与状态机设计", "tag": "Q6·设计"},
-    {"id": "cf-t7", "label": "7. 存储层次与 Cache", "tag": "Q7·缓存"},
+    {"id": "cf-t1", "label": "1. 进制编码", "tag": "Q1·进制"},
+    {"id": "cf-t2", "label": "2. 布尔逻辑", "tag": "Q2·布尔"},
+    {"id": "cf-t3", "label": "3. ALU/CPU", "tag": "Q3·ALU"},
+    {"id": "cf-t4", "label": "4. 移位/浮点", "tag": "Q4·浮点"},
+    {"id": "cf-t5", "label": "5. 时序分析", "tag": "Q5·时序"},
+    {"id": "cf-t6", "label": "6. 电路设计", "tag": "Q6·设计"},
+    {"id": "cf-t7", "label": "7. 存储/Cache", "tag": "Q7·缓存"},
 ]
 
 
