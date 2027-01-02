@@ -79,7 +79,7 @@ NEW_TOPIC_QUESTIONS = [
         "topic": "Boolean Simplification & Truth Table",
         "source": "2024-25 Past Exam Q1c",
         "title": "Handwritten: Simplify 3 Boolean Expressions",
-        "prompt": "Work on paper: Simplify step by step (showing the Boolean law used at each step):\n(i) `B(BD + A'D) + DA'`\n(ii) `(AB + A'C)A + C'C`\n(iii) `B(AC + A(AC)) + BB'`",
+        "prompt": "Work on paper: Simplify the following Boolean expressions (showing intermediate steps is recommended for partial credit):\n(i) `B(BD + A'D) + DA'`\n(ii) `(AB + A'C)A + C'C`\n(iii) `B(AC + A(AC)) + BB'`",
         "solution": (
             "(i) B(BD + A'D) + DA' = BD + BA'D + DA' = BD + A'D(B + 1) = BD + A'D = D(B + A')\n"
             "(ii) (AB + A'C)A + C'C = ABA + A'CA + 0 = AB + 0 = AB\n"
